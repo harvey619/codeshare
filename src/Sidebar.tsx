@@ -20,7 +20,7 @@ export default function Sidebar({ base, readOnly, images, files, error, busy, on
   const empty = images.length === 0 && files.length === 0;
 
   return (
-    <aside className="sidebar">
+    <aside className={`sidebar${empty && !busy && !error ? " empty" : ""}`}>
       {!readOnly && (
         <button className="btn small" onClick={() => input.current?.click()} disabled={!!busy}>
           + Add files

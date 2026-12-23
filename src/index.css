@@ -296,6 +296,19 @@ button.person:hover { text-decoration: underline; }
 }
 
 /* Room: toolbar extras */
+.room-secondary { display: contents; }
+.btn.room-more { display: none; }
+.share-dialog {
+  width: min(320px, calc(100vw - 32px)); padding: 20px;
+  border: 1px solid var(--border); border-radius: 12px; color: var(--text); background: var(--surface);
+}
+.share-dialog::backdrop { background: rgb(0 0 0 / 0.5); }
+.share-dialog h2 { margin: 0; font-size: 18px; }
+.share-dialog p { margin: 8px 0 14px; }
+.share-dialog p:empty { display: none; }
+.share-choices { display: flex; gap: 8px; }
+.share-dialog input { width: 100%; font: inherit; }
+.share-dialog form { margin-top: 16px; text-align: right; }
 .zoom { display: inline-flex; gap: 4px; }
 .btn.run { background: var(--live); border-color: var(--live); color: #fff; font-weight: 600; }
 .btn.stop { background: var(--offline); border-color: var(--offline); color: #fff; font-weight: 600; }
@@ -384,6 +397,18 @@ button.chip { cursor: pointer; }
 @media (max-width: 720px) {
   .actions { flex-basis: 100%; justify-content: flex-start; margin-left: 0; order: 4; }
   .actions .btn { height: 30px; padding: 0 10px; font-size: 13px; }
+  .classroom header { flex-wrap: nowrap; }
+  .classroom .room { order: 0; flex: 1; }
+  .classroom .actions { flex-basis: auto; order: 0; }
+  .btn.room-more { display: inline-flex; }
+  .classroom .room-secondary, .classroom .sidebar.empty { display: none; }
+  .classroom.expanded .room-secondary { display: contents; }
+  .classroom.expanded header { flex-wrap: wrap; }
+  .classroom.expanded .actions { flex-wrap: wrap; }
+  .classroom.expanded .sidebar.empty { display: flex; }
+  .classroom .people { flex-wrap: nowrap; }
+  .classroom:not(.expanded) .people:has(> li:only-child) { display: none; }
+  .classroom .main { min-height: 0; }
   .tabs { padding: 6px 12px 0; }
   .history-body { flex-direction: column; overflow-y: auto; }
   .history-list { flex: none; max-height: 30vh; }
@@ -536,8 +561,8 @@ button.chip { cursor: pointer; }
 
 /* Drag bar between code and output */
 .py-divider { display: flex; align-items: center; justify-content: center; cursor: col-resize; touch-action: none; border-radius: 6px; }
-.py-divider span { width: 4px; height: 44px; border-radius: 4px; background: var(--border); transition: background 0.15s, height 0.15s; }
-.py-divider:hover span, .py-divider:focus-visible span, .py-resizing .py-divider span { background: var(--accent); height: 72px; }
+.py-divider span { width: 4px; height: 44px; border-radius: 4px; background: var(--border); transition: background-color 0.15s, transform 0.15s; }
+.py-divider:hover span, .py-divider:focus-visible span, .py-resizing .py-divider span { background: var(--accent); transform: scaleY(calc(72 / 44)); }
 .py-divider:focus-visible { outline: none; }
 body.py-resizing { cursor: col-resize; user-select: none; }
 body.py-resizing iframe, body.py-resizing .turtle-stage { pointer-events: none; }

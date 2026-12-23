@@ -167,8 +167,68 @@ test("history: restore brings back wiped code", async ({ page, request }) => {
   await page.getByRole("button", { name: "History" }).click();
   await page.locator(".history-item").last().click();
   await expect(page.locator(".history-preview")).toContainText("precious work");
+  const checkpoint = `/api/rooms${room}/history`;
+  await page.route(checkpoint, (route) => route.fulfill({ status: 429 }));
   await page.getByRole("button", { name: "Restore this version" }).click();
+  await expect(page.getByRole("alert")).toContainText("Wait a minute");
+  await expect(page.locator(".cm-content")).not.toContainText("precious work");
+  await page.unroute(checkpoint);
+  await page.route(checkpoint, (route) => route.abort());
+  await page.getByRole("button", { name: "Retry restore" }).click();
+  await expect(page.getByRole("alert")).toContainText("Check your connection");
+  await expect(page.locator(".cm-content")).not.toContainText("precious work");
+  await page.unroute(checkpoint);
+  await page.getByRole("button", { name: "Retry restore" }).click();
   await expect(page.locator(".cm-content")).toContainText("precious work");
+});
+
+test("phone room keeps sharing, preview and status visible and returns from tools", async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const room = newRoom();
+  await openRoom(page, room);
+  await expect(page.getByRole("button", { name: /Preview/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "History" })).toBeHidden();
+  await expect(page.locator(".sidebar")).toBeHidden();
+  const editor = await page.locator(".editor").boundingBox();
+  expect(editor!.height).toBeGreaterThan(650);
+  await page.getByRole("button", { name: "Share" }).click();
+  await page.getByRole("button", { name: "Can edit" }).click();
+  await expect(page.getByRole("status")).toHaveText("Edit link copied.");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(page.url());
+  await page.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "More" }).click();
+  await expect(page.getByRole("button", { name: "History" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Add files/ })).toBeVisible();
+  await page.getByRole("link", { name: "Tools" }).click();
+  await page.getByRole("link", { name: /QR code/ }).click();
+  await page.reload();
+  await page.getByRole("link", { name: "Back to class" }).click();
+  await expect(page).toHaveURL(room);
+  await expect(page.locator(".cm-content")).toHaveAttribute("contenteditable", "true");
+});
+
+test("view-only sharing and tools preserve the view-only destination", async ({ page, context }) => {
+  const room = newRoom();
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await openRoom(page, room);
+  await page.getByRole("button", { name: "Share" }).click();
+  const response = page.waitForResponse((r) => r.url().endsWith("/view-link"));
+  await page.getByRole("button", { name: "Can view" }).click();
+  test.skip((await response).status() === 503, "view links require VIEW_KEY");
+  await expect(page.getByRole("status")).toHaveText("View-only link copied.");
+  const viewUrl = await page.evaluate(() => navigator.clipboard.readText());
+  expect(new URL(viewUrl).pathname).toMatch(/^\/view\//);
+  await page.goto(viewUrl);
+  await page.getByRole("link", { name: "Tools" }).click();
+  await page.getByRole("link", { name: "Back to class" }).click();
+  await expect(page).toHaveURL(viewUrl);
+  await expect(page.locator(".cm-content")).toHaveAttribute("contenteditable", "false");
+  await page.getByRole("button", { name: "Share" }).click();
+  await expect(page.getByRole("button", { name: "Can edit" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Can view" }).click();
+  await expect(page.getByRole("status")).toHaveText("View-only link copied.");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(page.url());
 });
 
 test("view-only link: sees edits live but cannot change anything", async ({ browser, request, baseURL }) => {

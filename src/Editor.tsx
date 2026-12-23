@@ -612,17 +612,19 @@ export default function Editor({ room, viewToken, dark }: Props) {
               {kind === "md" ? "▶ Preview" : "▶ Run"}
             </button>
           ))}
-        <span className="zoom">
-          <button className="btn small" onClick={() => setZoom((z) => Math.max(ZOOM_MIN, z - zoomStep(z - 1)))} disabled={zoom <= ZOOM_MIN} title="Smaller text" aria-label="Smaller text">A−</button>
-          <button className="btn small" onClick={() => setZoom((z) => Math.min(ZOOM_MAX, z + zoomStep(z)))} disabled={zoom >= ZOOM_MAX} title="Bigger text" aria-label="Bigger text">A+</button>
-        </span>
-        <button className="btn small" onClick={copyCode}>{codeCopied ? "Copied ✓" : "Copy code"}</button>
-        <button className="btn small" onClick={download} title={`Download ${activeTab.name}`}>Download</button>
-        {!readOnly && <button className="btn small" onClick={() => setHistoryDoc(session.current?.doc ?? null)}>History</button>}
-        {!readOnly && <button className="btn small" onClick={explainCode} disabled={explain?.busy}>Explain</button>}
-        <button className={`btn small${hand ? " on" : ""}`} onClick={toggleHand} aria-pressed={hand} title={hand ? "Lower hand" : "Raise hand"} aria-label={hand ? "Lower hand" : "Raise hand"}>
-          ✋{hand ? " Lower" : ""}
-        </button>
+        <div className="room-secondary">
+          <span className="zoom">
+            <button className="btn small" onClick={() => setZoom((z) => Math.max(ZOOM_MIN, z - zoomStep(z - 1)))} disabled={zoom <= ZOOM_MIN} title="Smaller text" aria-label="Smaller text">A−</button>
+            <button className="btn small" onClick={() => setZoom((z) => Math.min(ZOOM_MAX, z + zoomStep(z)))} disabled={zoom >= ZOOM_MAX} title="Bigger text" aria-label="Bigger text">A+</button>
+          </span>
+          <button className="btn small" onClick={copyCode}>{codeCopied ? "Copied ✓" : "Copy code"}</button>
+          <button className="btn small" onClick={download} title={`Download ${activeTab.name}`}>Download</button>
+          {!readOnly && <button className="btn small" onClick={() => setHistoryDoc(session.current?.doc ?? null)}>History</button>}
+          {!readOnly && <button className="btn small" onClick={explainCode} disabled={explain?.busy}>Explain</button>}
+          <button className={`btn small${hand ? " on" : ""}`} onClick={toggleHand} aria-pressed={hand} title={hand ? "Lower hand" : "Raise hand"} aria-label={hand ? "Lower hand" : "Raise hand"}>
+            ✋{hand ? " Lower" : ""}
+          </button>
+        </div>
         <span className={`status ${status}`}>{status}</span>
         {readOnly && <span className="chip">View only</span>}
         {followed && (

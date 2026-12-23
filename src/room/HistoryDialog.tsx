@@ -9,17 +9,22 @@ export default function HistoryDialog({ room, doc, onClose }: { room: string; do
   const [open, setOpen] = useState<{ id: number; files: SnapshotFile[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [retry, setRetry] = useState(false);
   const base = `/api/rooms/${room}/history`;
 
   useEffect(() => {
     fetch(base)
-      .then((r) => r.json())
+      .then((r) => {
+        if (!r.ok) throw new Error();
+        return r.json();
+      })
       .then(setEntries)
       .catch(() => setError("Couldn't load history"));
   }, [base]);
 
   async function preview(id: number) {
     setError(null);
+    setRetry(false);
     try {
       const res = await fetch(`${base}/${id}`);
       if (!res.ok) throw new Error();
@@ -32,25 +37,37 @@ export default function HistoryDialog({ room, doc, onClose }: { room: string; do
   async function restore() {
     if (!open) return;
     setBusy(true);
-    // Save the current state first, so this restore can be undone from the same list.
-    await fetch(base, { method: "POST" }).catch(() => {});
+    setError(null);
+    try {
+      const res = await fetch(base, { method: "POST" });
+      if (!res.ok) {
+        const message = res.status === 429 ? "Wait a minute, then retry." : "Please retry.";
+        throw new Error(message);
+      }
+    } catch (err) {
+      const detail = err instanceof TypeError ? "Check your connection and retry." : err instanceof Error ? err.message : "Please retry.";
+      setError(`Couldn’t back up the current room. ${detail}`);
+      setRetry(true);
+      setBusy(false);
+      return;
+    }
     restoreInto(doc, open.files);
     onClose();
   }
 
   return (
-    <div className="backdrop" onClick={onClose}>
+    <div className="backdrop" onClick={busy ? undefined : onClose}>
       <div className="dialog history" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="History">
         <label>History</label>
         <p className="hint">A copy is saved every 5 minutes while people are editing (last 30 kept).</p>
-        {error && <p className="side-note error">{error}</p>}
+        {error && <p className="side-note error" role="alert">{error}</p>}
         {entries === null && !error && <p className="side-note">Loading…</p>}
         {entries?.length === 0 && <p className="side-note">No saved versions yet. The first one appears a few seconds after the first edit.</p>}
         <div className="history-body">
           <ul className="history-list">
             {entries?.map((e) => (
               <li key={e.id}>
-                <button className={`history-item${open?.id === e.id ? " active" : ""}`} onClick={() => preview(e.id)}>
+                <button disabled={busy} className={`history-item${open?.id === e.id ? " active" : ""}`} onClick={() => preview(e.id)}>
                   <strong>{new Date(e.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</strong>
                   <span>{e.files.map((f) => `${f.name} (${f.chars})`).join(", ")}</span>
                 </button>
@@ -69,8 +86,10 @@ export default function HistoryDialog({ room, doc, onClose }: { room: string; do
           )}
         </div>
         <div className="dialog-actions">
-          <button className="btn" onClick={onClose}>Close</button>
-          <button className="btn primary" onClick={restore} disabled={!open || busy}>Restore this version</button>
+          <button className="btn" disabled={busy} onClick={onClose}>Close</button>
+          <button className="btn primary" onClick={restore} disabled={!open || busy}>
+            {busy ? "Backing up…" : retry ? "Retry restore" : "Restore this version"}
+          </button>
         </div>
       </div>
     </div>

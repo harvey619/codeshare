@@ -1,10 +1,9 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
-import { resolveRoom } from "./room";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { classReturnPath, resolveRoom } from "./room";
 import { getTheme, saveTheme, type Theme } from "./theme";
-import Editor from "./Editor";
 import NewRoomDialog from "./NewRoomDialog";
 
-// Tools are a separate chunk, so code rooms never download them.
+const Editor = lazy(() => import("./Editor"));
 const ToolsPage = lazy(() => import("./tools/ToolsPage"));
 const AdminPage = lazy(() => import("./admin/AdminPage"));
 
@@ -29,9 +28,10 @@ export default function App() {
   );
 
   if (isToolsPath(location.pathname)) {
+    const back = classReturnPath();
     return (
       <div className="app">
-        <Header label="/tools" actions={<><a className="btn" href="/">Code room</a>{toggle}</>} />
+        <Header label="/tools" actions={<><a className="btn" href={back ?? "/"}>{back ? "Back to class" : "Code room"}</a>{toggle}</>} />
         <Suspense fallback={<p className="tools-loading">Loading…</p>}>
           <ToolsPage />
         </Suspense>
@@ -50,15 +50,7 @@ export default function App() {
   }
 
   const viewToken = location.pathname.match(/^\/view\/([A-Za-z0-9_-]+)\/?$/)?.[1];
-  if (viewToken) {
-    return (
-      <div className="app">
-        <Header label="view only" actions={<><a className="btn" href="/tools">Tools</a>{toggle}</>} />
-        <Editor room={null} viewToken={viewToken} dark={theme === "dark"} />
-      </div>
-    );
-  }
-  return <RoomApp dark={theme === "dark"} toggle={toggle} />;
+  return <RoomApp viewToken={viewToken} dark={theme === "dark"} toggle={toggle} />;
 }
 
 function Header({ label, actions }: { label: string; actions: ReactNode }) {
@@ -74,52 +66,94 @@ function Header({ label, actions }: { label: string; actions: ReactNode }) {
   );
 }
 
-function RoomApp({ dark, toggle }: { dark: boolean; toggle: ReactNode }) {
-  const [room] = useState(resolveRoom);
-  const [copied, setCopied] = useState(false);
-  const [viewCopied, setViewCopied] = useState<"" | "ok" | "fail">("");
-
-  // A link that lets people watch but not edit. The token hides the room name.
-  async function copyViewLink() {
-    try {
-      const res = await fetch(`/api/rooms/${room}/view-link`);
-      if (!res.ok) throw new Error();
-      const { token } = await res.json();
-      await navigator.clipboard.writeText(`${location.origin}/view/${token}`);
-      setViewCopied("ok");
-    } catch {
-      setViewCopied("fail");
-    }
-    setTimeout(() => setViewCopied(""), 1500);
-  }
+function RoomApp({ viewToken, dark, toggle }: { viewToken?: string; dark: boolean; toggle: ReactNode }) {
+  const [room] = useState(() => viewToken ? null : resolveRoom());
+  const [more, setMore] = useState(false);
   const [showNew, setShowNew] = useState(false);
+  const path = room ? `/${room}` : `/view/${viewToken}`;
 
-  async function copyLink() {
-    await navigator.clipboard.writeText(location.href);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  }
+  useEffect(() => {
+    try {
+      sessionStorage.setItem("class.path", path);
+    } catch {
+      // Storage may be disabled. Tools still has its default code-room link.
+    }
+  }, [path]);
 
   return (
-    <div className="app">
+    <div className={`app classroom${more ? " expanded" : ""}`}>
       <Header
-        label={`/${room}`}
+        label={room ? path : "view only"}
         actions={
           <>
-            <button className="btn primary" onClick={copyLink}>
-              {copied ? "Copied ✓" : "Copy link"}
-            </button>
-            <button className="btn" onClick={copyViewLink} title="Copy a link that lets people watch without editing">
-              {viewCopied === "ok" ? "Copied ✓" : viewCopied === "fail" ? "Failed" : "View-only link"}
-            </button>
-            <button className="btn" onClick={() => setShowNew(true)}>New room</button>
-            <a className="btn" href="/tools">Tools</a>
-            {toggle}
+            <ShareLinks room={room} path={path} />
+            <button className="btn room-more" aria-expanded={more} onClick={() => setMore(!more)}>More</button>
+            <span className="room-secondary">
+              {room && <button className="btn" onClick={() => setShowNew(true)}>New room</button>}
+              <a className="btn" href="/tools">Tools</a>
+              {toggle}
+            </span>
           </>
         }
       />
-      <Editor room={room} dark={dark} />
+      <Suspense fallback={<p className="tools-loading" role="status">Opening room…</p>}>
+        <Editor room={room} viewToken={viewToken} dark={dark} />
+      </Suspense>
       {showNew && <NewRoomDialog onClose={() => setShowNew(false)} />}
     </div>
+  );
+}
+
+function ShareLinks({ room, path }: { room: string | null; path: string }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [feedback, setFeedback] = useState("");
+  const [manualLink, setManualLink] = useState("");
+  const [copying, setCopying] = useState(false);
+
+  async function copy(viewOnly: boolean) {
+    setCopying(true);
+    setFeedback("");
+    setManualLink("");
+    let link = location.origin + path;
+    try {
+      if (viewOnly && room) {
+        const res = await fetch(`/api/rooms/${room}/view-link`);
+        if (!res.ok) throw new Error();
+        const { token } = await res.json();
+        link = `${location.origin}/view/${token}`;
+      }
+      try {
+        await navigator.clipboard.writeText(link);
+        setFeedback(viewOnly ? "View-only link copied." : "Edit link copied.");
+      } catch {
+        setManualLink(link);
+        setFeedback("Select and copy the link below.");
+      }
+    } catch {
+      setFeedback("Couldn’t create the view-only link. Try again.");
+    } finally {
+      setCopying(false);
+    }
+  }
+
+  return (
+    <>
+      <button className="btn primary" onClick={() => {
+        setFeedback("");
+        setManualLink("");
+        dialog.current?.showModal();
+      }}>Share</button>
+      <dialog className="share-dialog" ref={dialog} aria-labelledby="share-title">
+        <h2 id="share-title">Share this room</h2>
+        <p>Choose a link to copy.</p>
+        <div className="share-choices">
+          {room && <button className="btn" disabled={copying} onClick={() => copy(false)}>Can edit</button>}
+          <button className="btn" disabled={copying} onClick={() => copy(true)}>Can view</button>
+        </div>
+        <p role="status">{feedback}</p>
+        {manualLink && <input aria-label="Link to copy" readOnly value={manualLink} onFocus={(e) => e.target.select()} />}
+        <form method="dialog"><button className="btn">Close</button></form>
+      </dialog>
+    </>
   );
 }
