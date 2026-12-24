@@ -27,6 +27,12 @@ test("uploaded file appears for others and downloads intact", async ({ browser }
   expect(res.headers()["content-disposition"]).toMatch(/^attachment;/);
   expect(res.headers()["content-disposition"]).toContain("notes.zip");
   expect(Buffer.compare(await res.body(), bytes)).toBe(0);
+
+  // Removing the file deletes it for everyone and removes it from the server.
+  a.once("dialog", (d) => d.accept());
+  await a.getByRole("button", { name: "Remove notes.zip" }).click();
+  await expect(b.locator(".file", { hasText: "notes.zip" })).toHaveCount(0, { timeout: 10_000 });
+  expect((await b.request.get(href!)).status()).toBe(404);
 });
 
 test("files over 100 MB are refused", async ({ request }) => {

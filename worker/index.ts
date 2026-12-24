@@ -177,24 +177,68 @@ export class Room extends YServer<Env> {
     if (row) {
       Y.applyUpdate(this.document, new Uint8Array(row.state as ArrayBuffer));
     }
+    this.reconcileUploads();
+    const prune = (_event: Y.YArrayEvent<unknown>, tr: Y.Transaction) => {
+      if (tr.origin !== "server-upload") this.reconcileUploads();
+    };
+    this.document.getArray("images").observe(prune);
+    this.document.getArray("files").observe(prune);
+  }
+
+  /** Keep Y.Array("images"|"files") honest: strip entries whose id isn't stored in SQLite (or duplicates). */
+  reconcileUploads() {
+    const sql = this.ctx.storage.sql;
+    for (const table of ["images", "files"] as const) {
+      const valid = new Set(sql.exec(`SELECT id FROM ${table}`).toArray().map((r) => r.id as string));
+      const arr = this.document.getArray<{ id?: unknown }>(table);
+      const items = arr.toArray();
+      const seen = new Set<string>();
+      const drop: number[] = [];
+      items.forEach((item, i) => {
+        const id = typeof item?.id === "string" ? item.id : null;
+        if (!id || !valid.has(id) || seen.has(id)) drop.push(i);
+        else seen.add(id);
+      });
+      if (drop.length > 0) {
+        this.document.transact(() => {
+          for (let i = drop.length - 1; i >= 0; i--) arr.delete(drop[i], 1);
+        }, "server-upload");
+      }
+    }
+  }
+
+  removeUploadEntry(kind: "images" | "files", id: string) {
+    const arr = this.document.getArray<{ id?: unknown }>(kind);
+    const items = arr.toArray();
+    this.document.transact(() => {
+      for (let i = items.length - 1; i >= 0; i--) {
+        if (items[i]?.id === id) arr.delete(i, 1);
+      }
+    }, "server-upload");
+  }
+
+  async persistSnapshot() {
+    const state = Y.encodeStateAsUpdate(this.document);
+    if (state.byteLength > LIMITS.docBytesHard) return null;
+    this.ctx.storage.sql.exec(
+      "INSERT INTO snapshot (id, state) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET state = excluded.state",
+      state,
+    );
+    await this.ctx.storage.setAlarm(Date.now() + LIMITS.roomTtlMs);
+    this.lastEdit = Date.now();
+    return state;
   }
 
   async onSave() {
-    const state = Y.encodeStateAsUpdate(this.document);
-    if (state.byteLength > LIMITS.docBytesHard) {
+    const state = await this.persistSnapshot();
+    if (!state) {
       for (const conn of this.getConnections()) {
         this.sendCustomMessage(conn, "too-large");
         conn.close(1009, "too-large");
       }
       return;
     }
-    this.ctx.storage.sql.exec(
-      "INSERT INTO snapshot (id, state) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET state = excluded.state",
-      state,
-    );
-    await this.ctx.storage.setAlarm(Date.now() + LIMITS.roomTtlMs);
     await this.checkpoint(state, false);
-    this.lastEdit = Date.now();
     this.reportSoon();
   }
 
@@ -289,12 +333,32 @@ export class Room extends YServer<Env> {
       if (count >= LIMITS.imagesPerRoom) return json({ error: "This room is full of images" }, 413);
 
       const newId = crypto.randomUUID();
+      const addedAt = Date.now();
+      const name = sanitizeFileName(request.headers.get("X-Image-Name") ?? "pasted image");
+      const dim = (h: string | null) => {
+        const n = Number(h);
+        return Number.isSafeInteger(n) && n > 0 && n <= 20000 ? n : 0;
+      };
+      const meta = { id: newId, name, w: dim(request.headers.get("X-Image-Width")), h: dim(request.headers.get("X-Image-Height")), size: bytes.byteLength, addedAt };
       this.ctx.storage.sql.exec(
         "INSERT INTO images (id, mime, bytes, created_at) VALUES (?, ?, ?, ?)",
-        newId, mime, bytes, Date.now(),
+        newId, mime, bytes, addedAt,
       );
+      this.document.transact(() => {
+        this.document.getArray("images").push([meta]);
+      }, "server-upload");
+      await this.persistSnapshot();
       this.reportSoon();
-      return json({ id: newId }, 201);
+      return json(meta, 201);
+    }
+
+    if (request.method === "DELETE" && id) {
+      const deleted = this.ctx.storage.sql.exec("DELETE FROM images WHERE id = ?", id).rowsWritten;
+      if (!deleted) return json({ error: "not found" }, 404);
+      this.removeUploadEntry("images", id);
+      await this.persistSnapshot();
+      this.reportSoon();
+      return json({ ok: true }, 200);
     }
 
     return json({ error: "method not allowed" }, 405);
@@ -443,9 +507,25 @@ export class Room extends YServer<Env> {
       }
       if (size === 0) return json({ error: "File is empty" }, 400);
 
-      sql.exec("INSERT INTO files (id, name, size, created_at) VALUES (?, ?, ?, ?)", newId, name, size, Date.now());
+      const addedAt = Date.now();
+      const meta = { id: newId, name, size, addedAt };
+      sql.exec("INSERT INTO files (id, name, size, created_at) VALUES (?, ?, ?, ?)", newId, name, size, addedAt);
+      this.document.transact(() => {
+        this.document.getArray("files").push([meta]);
+      }, "server-upload");
+      await this.persistSnapshot();
       this.reportSoon();
-      return json({ id: newId, name, size }, 201);
+      return json(meta, 201);
+    }
+
+    if (request.method === "DELETE" && id) {
+      const deleted = sql.exec("DELETE FROM files WHERE id = ?", id).rowsWritten;
+      sql.exec("DELETE FROM file_chunks WHERE file_id = ?", id);
+      if (!deleted) return json({ error: "not found" }, 404);
+      this.removeUploadEntry("files", id);
+      await this.persistSnapshot();
+      this.reportSoon();
+      return json({ ok: true }, 200);
     }
 
     return json({ error: "method not allowed" }, 405);

@@ -39,11 +39,27 @@ export async function compressImage(file: File, maxBytes: number) {
   throw new Error("Image is too large even after compressing");
 }
 
-export async function uploadImage(room: string, blob: Blob): Promise<string> {
-  const res = await fetch(`/api/rooms/${room}/images`, { method: "POST", body: blob });
+export async function uploadImage(room: string, blob: Blob, info: { name: string; w: number; h: number }): Promise<ImageMeta> {
+  const res = await fetch(`/api/rooms/${room}/images`, {
+    method: "POST",
+    body: blob,
+    headers: {
+      "X-Image-Name": encodeURIComponent(info.name || "pasted image"),
+      "X-Image-Width": String(info.w),
+      "X-Image-Height": String(info.h),
+    },
+  });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error ?? "Upload failed");
-  return data.id;
+  return data;
+}
+
+export async function deleteUpload(room: string, kind: "images" | "files", id: string): Promise<void> {
+  const res = await fetch(`/api/rooms/${room}/${kind}/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error ?? "Couldn't remove upload");
+  }
 }
 export type FileMeta = { id: string; name: string; size: number; addedAt: number };
 

@@ -105,19 +105,37 @@ button.person:hover { text-decoration: underline; }
 .side-note { font-size: 12px; color: var(--muted); margin: 0; }
 .side-note.error { color: var(--offline); }
 .thumbs { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.thumb-item { position: relative; }
 .thumb {
   display: block; width: 100%; padding: 0; cursor: zoom-in;
   border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface);
 }
 .thumb:hover { border-color: var(--accent); }
 .thumb img { display: block; width: 100%; height: 90px; object-fit: cover; }
+.thumb-del {
+  position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; padding: 0;
+  display: grid; place-items: center; border: 0; border-radius: 6px; cursor: pointer;
+  background: rgb(0 0 0 / 0.65); color: #fff; font-size: 11px; opacity: 0;
+  transition: opacity 0.15s, background 0.15s;
+}
+.thumb-item:hover .thumb-del, .thumb-item:focus-within .thumb-del, .thumb-del:focus-visible { opacity: 1; }
+.thumb-del:hover { background: var(--offline); }
+@media (hover: none) { .thumb-del { opacity: 0.9; } }
 .files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.file-row { display: flex; align-items: stretch; gap: 4px; }
 .file {
+  flex: 1; min-width: 0;
   display: flex; align-items: center; gap: 8px;
   padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px;
   background: var(--surface); color: var(--text); text-decoration: none; font-size: 13px;
 }
 .file:hover { border-color: var(--accent); }
+.file-del {
+  flex-shrink: 0; width: 28px; padding: 0; cursor: pointer;
+  border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface); color: var(--muted); font-size: 12px;
+}
+.file-del:hover { border-color: var(--offline); color: var(--offline); }
 .file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-size { flex-shrink: 0; color: var(--muted); font-size: 12px; }
 .lightbox {

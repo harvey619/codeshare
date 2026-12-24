@@ -20,7 +20,7 @@ import {
   type FileTab, type Language,
 } from "../shared/files";
 import { getLocalUser, saveLocalUser, type User } from "./presence";
-import { compressImage, isAcceptedImage, uploadFile, uploadImage, type FileMeta, type ImageMeta } from "./images";
+import { compressImage, deleteUpload, isAcceptedImage, uploadFile, uploadImage, type FileMeta, type ImageMeta } from "./images";
 import Sidebar from "./Sidebar";
 import Tabs from "./room/Tabs";
 import BottomPanel, { type PanelTab } from "./room/BottomPanel";
@@ -291,12 +291,11 @@ export default function Editor({ room, viewToken, dark }: Props) {
           setUploading(`Uploading ${file.name || "file"}…`);
           if (isAcceptedImage(file)) {
             const { blob, w, h } = await compressImage(file, LIMITS.imageBytes);
-            const id = await uploadImage(room, blob);
-            yimages.push([{ id, name: file.name || "pasted image", w, h, size: blob.size, addedAt: Date.now() }]);
+            await uploadImage(room, blob, { name: file.name || "pasted image", w, h });
           } else {
             if (file.size > LIMITS.fileBytes) throw new Error(`${file.name} is over ${LIMITS.fileBytes / 1e6} MB`);
             const label = file.name || "file";
-            yfiles.push([await uploadFile(room, file, (f) => setUploading(`Uploading ${label}… ${Math.round(f * 100)}%`))]);
+            await uploadFile(room, file, (f) => setUploading(`Uploading ${label}… ${Math.round(f * 100)}%`));
           }
         }
       } catch (err) {
@@ -704,6 +703,15 @@ export default function Editor({ room, viewToken, dark }: Props) {
           error={uploadError}
           busy={uploading}
           onPick={(list) => uploadRef.current(list)}
+          onDelete={async (kind, id) => {
+            if (!room) return;
+            setUploadError(null);
+            try {
+              await deleteUpload(room, kind, id);
+            } catch (err) {
+              setUploadError(err instanceof Error ? err.message : "Couldn't remove upload");
+            }
+          }}
         />
       </div>
       {historyDoc && room && <HistoryDialog room={room} doc={historyDoc} onClose={() => setHistoryDoc(null)} />}

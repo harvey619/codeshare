@@ -28,6 +28,13 @@ test("pasted image appears for others", async ({ browser }) => {
   await expect(b.locator(".thumb")).toHaveCount(1, { timeout: 5000 });
   await expect(b.locator(".thumb img")).toHaveJSProperty("naturalWidth", 40);
   await expect(a.locator(".cm-content")).not.toContainText("square");
+
+  // Removing the image deletes it for everyone and frees the server blob.
+  const imgSrc = await b.locator(".thumb img").getAttribute("src");
+  a.once("dialog", (d) => d.accept());
+  await a.getByRole("button", { name: "Remove square.png" }).click({ force: true });
+  await expect(b.locator(".thumb")).toHaveCount(0, { timeout: 5000 });
+  expect((await b.request.get(imgSrc!)).status()).toBe(404);
 });
 
 test("svg and oversized are refused", async ({ request }) => {
