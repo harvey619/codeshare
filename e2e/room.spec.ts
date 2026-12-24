@@ -347,3 +347,60 @@ test("text can be made very large", async ({ page }) => {
   expect(size).toBe(64);
   await page.evaluate(() => localStorage.removeItem("codeshare-font-size"));
 });
+
+test("line links, zip export, follow-me presenter and clear hands", async ({ browser }) => {
+  const room = newRoom();
+  const a = await (await browser.newContext({ permissions: ["clipboard-read", "clipboard-write"] })).newPage();
+  const b = await (await browser.newContext()).newPage();
+  await openRoom(a, room);
+  await openRoom(b, room);
+
+  await type(a, "line 1\nline 2\nline 3\nline 4");
+  a.once("dialog", (d) => d.accept("extra.py"));
+  await a.getByRole("button", { name: "New file" }).click();
+  await expect(b.getByRole("tab", { name: "extra.py" })).toBeVisible({ timeout: 5000 });
+  await type(a, "print('hi')\nprint('target')\nprint('end')");
+
+  // Save .zip downloads a valid archive containing both files.
+  const zipDownload = a.waitForEvent("download");
+  await a.getByRole("button", { name: "Save .zip" }).click();
+  const zipDl = await zipDownload;
+  expect(zipDl.suggestedFilename()).toMatch(/\.zip$/);
+  const { readFile } = await import("node:fs/promises");
+  const zipBuf = await readFile((await zipDl.path())!);
+  expect(zipBuf.subarray(0, 4).toString("hex")).toBe("504b0304");
+  expect(zipBuf.toString("utf8")).toContain("extra.py");
+  expect(zipBuf.toString("utf8")).toContain("notes.md");
+
+  // Link line copies a hash pointing to the active tab and line, and opening it jumps straight there.
+  await a.getByRole("button", { name: "Link line" }).click();
+  const copiedLink = await a.evaluate(() => navigator.clipboard.readText());
+  expect(copiedLink).toMatch(/#extra\.py:L\d+/);
+  const c = await (await browser.newContext()).newPage();
+  await c.goto(copiedLink);
+  await expect(c.locator(".status")).toHaveText("live");
+  await expect(c.getByRole("tab", { name: "extra.py" })).toHaveAttribute("aria-selected", "true");
+
+  // Raise hand + Clear hands lowers raised hands for everyone.
+  await b.getByRole("button", { name: "Raise hand" }).click();
+  await expect(a.locator(".people")).toContainText("✋", { timeout: 5000 });
+  await a.getByRole("button", { name: "Clear hands" }).click();
+  await expect(b.getByRole("button", { name: "Raise hand" })).toBeVisible({ timeout: 5000 });
+
+  // Follow me shows a one-click Follow chip for others.
+  await a.getByRole("button", { name: "Follow me" }).click();
+  const followChip = b.locator(".chip.live-cta");
+  await expect(followChip).toBeVisible({ timeout: 5000 });
+  await followChip.click();
+  await expect(b.locator(".toolbar")).toContainText("Following");
+});
+
+test("python playground syncs CodeMirror gutter when theme toggles", async ({ page }) => {
+  await page.goto("/tools/python");
+  await expect(page.locator(".cm-gutters")).toBeVisible();
+  const before = await page.locator(".cm-gutters").evaluate((el) => getComputedStyle(el).backgroundColor);
+  await page.getByRole("button", { name: /Switch to (dark|light) mode/ }).click();
+  await expect
+    .poll(() => page.locator(".cm-gutters").evaluate((el) => getComputedStyle(el).backgroundColor))
+    .not.toBe(before);
+});

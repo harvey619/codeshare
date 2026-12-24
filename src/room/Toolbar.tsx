@@ -2,7 +2,7 @@ import { LANGUAGES, languageOf, type FileTab, type Language } from "../../shared
 import type { User } from "../presence";
 
 export type Status = "connecting" | "live" | "offline";
-export type Other = User & { id: number; hand: boolean; tab?: string; line?: number };
+export type Other = User & { id: number; hand: boolean; presenting?: boolean; tab?: string; line?: number };
 
 export const ZOOM_MIN = 10;
 export const ZOOM_MAX = 64;
@@ -10,15 +10,19 @@ const zoomStep = (z: number) => (z < 20 ? 2 : 4);
 
 type Props = {
   activeTab: FileTab;
+  tabCount: number;
   readOnly: boolean;
+  locked: boolean;
   kind: "js" | "py" | "html" | "md" | null;
   running: boolean;
   turtleBusy: boolean;
   zoom: number;
   setZoom: (fn: (z: number) => number) => void;
   codeCopied: boolean;
+  lineCopied: boolean;
   explainBusy: boolean;
   hand: boolean;
+  presenting: boolean;
   status: Status;
   notice: string | null;
   onDismissNotice: () => void;
@@ -29,23 +33,30 @@ type Props = {
   onRun: () => void;
   onStop: () => void;
   onCopy: () => void;
+  onLinkLine: () => void;
   onDownload: () => void;
+  onDownloadZip: () => void;
   onHistory: () => void;
   onExplain: () => void;
   onToggleHand: () => void;
+  onClearHands: () => void;
+  onTogglePresenting: () => void;
   onRename: () => void;
   onFollow: (id: number | null) => void;
 };
 
 export default function Toolbar(p: Props) {
   const followed = p.others.find((o) => o.id === p.following);
+  const presenter = p.others.find((o) => o.presenting && o.id !== p.following);
+  const anyHands = p.hand || p.others.some((o) => o.hand);
+  const effectiveReadOnly = p.readOnly || p.locked;
 
   return (
     <div className="toolbar">
       <select
         value={languageOf(p.activeTab.name)}
         onChange={(e) => p.onLanguage(e.target.value as Language)}
-        disabled={p.readOnly}
+        disabled={effectiveReadOnly}
         aria-label="Language"
       >
         {LANGUAGES.map((name) => (
@@ -88,9 +99,17 @@ export default function Toolbar(p: Props) {
           </button>
         </span>
         <button className="btn small" onClick={p.onCopy}>{p.codeCopied ? "Copied ✓" : "Copy code"}</button>
+        <button className="btn small" onClick={p.onLinkLine} title="Copy link to current line or selection">
+          {p.lineCopied ? "Linked ✓" : "Link line"}
+        </button>
         <button className="btn small" onClick={p.onDownload} title={`Download ${p.activeTab.name}`}>Download</button>
-        {!p.readOnly && <button className="btn small" onClick={p.onHistory}>History</button>}
-        {!p.readOnly && <button className="btn small" onClick={p.onExplain} disabled={p.explainBusy}>Explain</button>}
+        {p.tabCount > 1 && (
+          <button className="btn small" onClick={p.onDownloadZip} title="Save all files as a .zip archive">
+            Save .zip
+          </button>
+        )}
+        {!effectiveReadOnly && <button className="btn small" onClick={p.onHistory}>History</button>}
+        {!effectiveReadOnly && <button className="btn small" onClick={p.onExplain} disabled={p.explainBusy}>Explain</button>}
         <button
           className={`btn small${p.hand ? " on" : ""}`}
           onClick={p.onToggleHand}
@@ -100,9 +119,30 @@ export default function Toolbar(p: Props) {
         >
           ✋{p.hand ? " Lower" : ""}
         </button>
+        {!effectiveReadOnly && anyHands && (
+          <button className="btn small" onClick={p.onClearHands} title="Lower everyone's raised hand">
+            Clear hands
+          </button>
+        )}
+        {!p.readOnly && (
+          <button
+            className={`btn small${p.presenting ? " on" : ""}`}
+            aria-pressed={p.presenting}
+            onClick={p.onTogglePresenting}
+            title={p.presenting ? "Stop inviting everyone to follow you" : "Invite everyone in the room to follow your screen"}
+          >
+            {p.presenting ? "Presenting" : "Follow me"}
+          </button>
+        )}
       </div>
       <span className={`status ${p.status}`}>{p.status}</span>
       {p.readOnly && <span className="chip">View only</span>}
+      {!p.readOnly && p.locked && <span className="chip locked">Locked</span>}
+      {presenter && (
+        <button className="chip live-cta" onClick={() => p.onFollow(presenter.id)} title={`Follow ${presenter.name}'s screen`}>
+          Follow {presenter.name} →
+        </button>
+      )}
       {followed && (
         <button className="chip" onClick={() => p.onFollow(null)} title="Stop following">
           Following {followed.name} ✕

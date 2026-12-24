@@ -22,6 +22,7 @@ export default function App() {
       className="btn icon"
       onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
       title={theme === "dark" ? "Switch to light" : "Switch to dark"}
+      aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
     >
       {theme === "dark" ? "☀" : "☾"}
     </button>
@@ -32,9 +33,11 @@ export default function App() {
     return (
       <div className="app">
         <Header label="/tools" actions={<><a className="btn" href={back ?? "/"}>{back ? "Back to class" : "Code room"}</a>{toggle}</>} />
-        <Suspense fallback={<p className="tools-loading">Loading…</p>}>
-          <ToolsPage />
-        </Suspense>
+        <div className="page-scroll">
+          <Suspense fallback={<p className="tools-loading">Loading…</p>}>
+            <ToolsPage />
+          </Suspense>
+        </div>
       </div>
     );
   }
@@ -42,9 +45,11 @@ export default function App() {
     return (
       <div className="app">
         <Header label="/admin" actions={<><a className="btn" href="/tools">Tools</a>{toggle}</>} />
-        <Suspense fallback={<p className="tools-loading">Loading…</p>}>
-          <AdminPage />
-        </Suspense>
+        <div className="page-scroll">
+          <Suspense fallback={<p className="tools-loading">Loading…</p>}>
+            <AdminPage />
+          </Suspense>
+        </div>
       </div>
     );
   }

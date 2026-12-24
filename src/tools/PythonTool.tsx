@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { basicSetup } from "codemirror";
-import { EditorState } from "@codemirror/state";
+import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { indentWithTab } from "@codemirror/commands";
 import { python } from "@codemirror/lang-python";
@@ -38,16 +38,29 @@ export default function PythonTool() {
   const getTurtle = useCallback(() => (turtle.current ??= new TurtleView(setTurtleBusy, (ev) => runner.current?.turtleEvent(ev))), []);
 
   useEffect(() => {
-    const dark = document.documentElement.dataset.theme !== "light";
+    const themeComp = new Compartment();
+    const isDark = () => document.documentElement.dataset.theme !== "light";
     const editor = new EditorView({
       parent: host.current!,
       state: EditorState.create({
         doc: initial.current,
-        extensions: [basicSetup, keymap.of([indentWithTab]), python(), dark ? oneDark : [], EditorView.updateListener.of((u) => u.docChanged && setSaved(u.state.doc.toString()))],
+        extensions: [
+          basicSetup,
+          keymap.of([indentWithTab]),
+          python(),
+          EditorView.contentAttributes.of({ "aria-label": "Python code editor" }),
+          themeComp.of(isDark() ? oneDark : []),
+          EditorView.updateListener.of((u) => u.docChanged && setSaved(u.state.doc.toString())),
+        ],
       }),
     });
     view.current = editor;
+    const observer = new MutationObserver(() => {
+      editor.dispatch({ effects: themeComp.reconfigure(isDark() ? oneDark : []) });
+    });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     return () => {
+      observer.disconnect();
       editor.destroy();
       runner.current?.destroy();
       runner.current = null;
@@ -128,7 +141,7 @@ export default function PythonTool() {
           <button className="btn run" onClick={run} title="Run (Ctrl/Cmd + Enter)">▶ Run</button>
         )}
         <ExamplesMenu onPick={loadExample} />
-        <button className={`btn${cheat ? " active" : ""}`} aria-pressed={!!cheat} onClick={() => setCheat(cheat ? "" : "1")}>
+        <button className={`btn${cheat ? " active" : ""}`} aria-pressed={!!cheat} aria-expanded={!!cheat} onClick={() => setCheat(cheat ? "" : "1")}>
           <span aria-hidden>💡</span> Cheat sheet
         </button>
         <button className="btn" onClick={() => downloadBlob(new Blob([view.current?.state.doc.toString() ?? ""], { type: "text/plain" }), "main.py")}>Download .py</button>

@@ -170,3 +170,42 @@ test("short links: add, open, count, edit, QR and delete from the admin page", a
   await expect(renamed).toBeHidden();
   expect((await request.get(`/go/${slug}-new`, { maxRedirects: 0 })).status()).toBe(404);
 });
+
+test("admin can pin and lock a room live", async ({ browser }) => {
+  const token = adminToken();
+  test.skip(!token, "no admin token available");
+  const room = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+  const student = await (await browser.newContext()).newPage();
+  await student.goto(`/${room}`);
+  await expect(student.locator(".status")).toHaveText("live");
+  await student.locator(".cm-content").click();
+  await student.keyboard.insertText("hello");
+
+  const admin = await (await browser.newContext()).newPage();
+  await admin.goto("/admin");
+  await admin.getByLabel("Admin token").fill(token!);
+  await admin.getByRole("button", { name: "Open dashboard" }).click();
+  await admin.getByLabel("Filter rooms").fill(room);
+  const row = admin.locator("tr", { hasText: `/${room}` });
+  await expect(row).toBeVisible({ timeout: 20_000 });
+
+  // Pin stops the room from expiring.
+  await row.getByRole("button", { name: "Pin", exact: true }).click();
+  await expect(row).toContainText("Pinned", { timeout: 10_000 });
+  await expect(row).toContainText("Never");
+
+  // Lock makes the room read-only live; Unlock restores editing.
+  await row.getByRole("button", { name: "Lock", exact: true }).click();
+  await expect(student.locator(".chip.locked")).toHaveText("Locked", { timeout: 10_000 });
+  await expect(student.locator(".cm-content")).toHaveAttribute("contenteditable", "false");
+
+  await row.getByRole("button", { name: "Unlock", exact: true }).click();
+  await expect(student.locator(".chip.locked")).toHaveCount(0, { timeout: 10_000 });
+  await expect(student.locator(".cm-content")).toHaveAttribute("contenteditable", "true");
+
+  // Clean up test room.
+  admin.once("dialog", (d) => d.accept());
+  await row.getByRole("button", { name: "Delete" }).click();
+  await expect(row).toHaveCount(0, { timeout: 20_000 });
+});

@@ -3,7 +3,7 @@ import { YServer } from "y-partyserver";
 import * as Y from "yjs";
 import { LIMITS, TokenBucket } from "../shared/limits";
 import { sniffImageType } from "./images";
-import { json, sanitizeFileName, sseToText, tooLarge } from "./http";
+import { json, refuseUpload, sanitizeFileName, sseToText, tooLarge } from "./http";
 import {
   SERVER_UPLOAD_ORIGIN,
   isDocBlank,
@@ -45,7 +45,9 @@ export class Room extends YServer<Env> {
     const count = (table: string) => sql.exec(`SELECT COUNT(*) AS n FROM ${table}`).one().n as number;
     const directory = this.env.Directory.getByName("main");
     const people = [...this.getConnections()].filter((c) => c.readyState === WebSocket.OPEN).length;
-    if (people === 0 && count("snapshot") === 0 && count("files") === 0 && count("images") === 0) {
+    const pinned = this.getFlag("pinned");
+    const locked = this.getFlag("locked");
+    if (people === 0 && !pinned && !locked && count("snapshot") === 0 && count("files") === 0 && count("images") === 0) {
       await directory.remove(this.name);
       return;
     }
@@ -56,7 +58,9 @@ export class Room extends YServer<Env> {
       images: count("images"),
       files: count("files"),
       lastEdit: this.lastEdit ?? (expires ? expires - LIMITS.roomTtlMs : null),
-      expires,
+      expires: pinned ? null : expires,
+      pinned,
+      locked,
     });
   }
 
@@ -89,7 +93,7 @@ export class Room extends YServer<Env> {
   }
 
   isReadOnly(conn: Connection) {
-    return (conn.state as { readOnly?: boolean } | null)?.readOnly === true;
+    return (conn.state as { readOnly?: boolean } | null)?.readOnly === true || this.getFlag("locked");
   }
 
   onClose(conn: Connection, code: number, reason: string, wasClean: boolean) {
@@ -100,8 +104,9 @@ export class Room extends YServer<Env> {
     return super.onClose(conn, code, reason, wasClean);
   }
 
-  /** Nobody here, no images or files, and every file tab is blank (only whitespace). */
+  /** Nobody here, not pinned, no images or files, and every file tab is blank (only whitespace). */
   isEmpty() {
+    if (this.getFlag("pinned")) return false;
     const sql = this.ctx.storage.sql;
     if ([...this.getConnections()].some((c) => c.readyState === WebSocket.OPEN)) return false;
     const n = (table: string) => sql.exec(`SELECT COUNT(*) AS n FROM ${table}`).one().n as number;
@@ -132,6 +137,28 @@ export class Room extends YServer<Env> {
     sql.exec("CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, name TEXT, size INTEGER, created_at INTEGER)");
     sql.exec("CREATE TABLE IF NOT EXISTS file_chunks (file_id TEXT, idx INTEGER, bytes BLOB, PRIMARY KEY (file_id, idx))");
     sql.exec("CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at INTEGER, hash TEXT, summary TEXT, state BLOB)");
+    sql.exec("CREATE TABLE IF NOT EXISTS room_flags (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+  }
+
+  getFlag(key: "pinned" | "locked"): boolean {
+    const row = this.ctx.storage.sql.exec("SELECT value FROM room_flags WHERE key = ?", key).toArray()[0];
+    return row?.value === "1";
+  }
+
+  setFlag(key: "pinned" | "locked", on: boolean) {
+    if (on) this.ctx.storage.sql.exec("INSERT INTO room_flags (key, value) VALUES (?, '1') ON CONFLICT (key) DO UPDATE SET value = '1'", key);
+    else this.ctx.storage.sql.exec("DELETE FROM room_flags WHERE key = ?", key);
+  }
+
+  syncLockToDoc() {
+    const want = this.getFlag("locked") ? "1" : "";
+    const meta = this.document.getMap<string>("meta");
+    if ((meta.get("locked") ?? "") !== want) {
+      this.document.transact(() => {
+        if (want) meta.set("locked", "1");
+        else meta.delete("locked");
+      }, SERVER_UPLOAD_ORIGIN);
+    }
   }
 
   async onLoad() {
@@ -140,11 +167,15 @@ export class Room extends YServer<Env> {
     const row = this.ctx.storage.sql.exec("SELECT state FROM snapshot WHERE id = 1").toArray()[0];
     if (row) Y.applyUpdate(this.document, new Uint8Array(row.state as ArrayBuffer));
     this.reconcileUploads();
+    this.syncLockToDoc();
     const prune = (_event: Y.YArrayEvent<unknown>, tr: Y.Transaction) => {
       if (tr.origin !== SERVER_UPLOAD_ORIGIN) this.reconcileUploads();
     };
     this.document.getArray("images").observe(prune);
     this.document.getArray("files").observe(prune);
+    this.document.getMap("meta").observe((_event, tr) => {
+      if (tr.origin !== SERVER_UPLOAD_ORIGIN) this.syncLockToDoc();
+    });
   }
 
   reconcileUploads() {
@@ -162,7 +193,7 @@ export class Room extends YServer<Env> {
       "INSERT INTO snapshot (id, state) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET state = excluded.state",
       state,
     );
-    await this.ctx.storage.setAlarm(Date.now() + LIMITS.roomTtlMs);
+    if (!this.getFlag("pinned")) await this.ctx.storage.setAlarm(Date.now() + LIMITS.roomTtlMs);
     this.lastEdit = Date.now();
     return state;
   }
@@ -196,7 +227,7 @@ export class Room extends YServer<Env> {
   }
 
   async onRequest(request: Request) {
-    const admin = new URL(request.url).pathname.match(/^\/internal\/admin\/(end|delete|delete-if-empty)$/);
+    const admin = new URL(request.url).pathname.match(/^\/internal\/admin\/(end|delete|delete-if-empty|lock|pin)$/);
     if (admin) {
       if (!this.env.ADMIN_TOKEN || request.headers.get("x-codeshare-admin") !== this.env.ADMIN_TOKEN) {
         return json({ error: "forbidden" }, 403);
@@ -208,6 +239,24 @@ export class Room extends YServer<Env> {
         }
         await this.wipe(4002, "deleted");
         return json({ deleted: true }, 200);
+      }
+      if (admin[1] === "lock") {
+        const body = (await request.json().catch(() => ({}))) as { locked?: unknown };
+        const locked = Boolean(body.locked);
+        this.setFlag("locked", locked);
+        this.syncLockToDoc();
+        await this.persistSnapshot();
+        await this.report();
+        return json({ ok: true, locked }, 200);
+      }
+      if (admin[1] === "pin") {
+        const body = (await request.json().catch(() => ({}))) as { pinned?: unknown };
+        const pinned = Boolean(body.pinned);
+        this.setFlag("pinned", pinned);
+        if (pinned) await this.ctx.storage.deleteAlarm();
+        else await this.ctx.storage.setAlarm(Date.now() + LIMITS.roomTtlMs);
+        await this.report();
+        return json({ ok: true, pinned }, 200);
       }
       if (admin[1] === "delete") await this.wipe(4002, "deleted");
       else {
@@ -240,6 +289,7 @@ export class Room extends YServer<Env> {
     }
 
     if (request.method === "POST" && !id) {
+      if (this.getFlag("locked")) return refuseUpload(request, 403, "This room is locked");
       if (!this.uploads.take()) return json({ error: "Too many uploads, wait a minute" }, 429);
       const declared = Number(request.headers.get("Content-Length") ?? 0);
       if (declared > LIMITS.imageBytes) return tooLarge(request, "Image too large");
@@ -268,6 +318,7 @@ export class Room extends YServer<Env> {
     }
 
     if (request.method === "DELETE" && id) {
+      if (this.getFlag("locked")) return json({ error: "This room is locked" }, 403);
       const deleted = sql.exec("DELETE FROM images WHERE id = ?", id).rowsWritten;
       if (!deleted) return json({ error: "not found" }, 404);
       removeUploadFromArray(this.document, "images", id);
@@ -293,6 +344,7 @@ export class Room extends YServer<Env> {
       });
     }
     if (request.method === "POST" && !id) {
+      if (this.getFlag("locked")) return json({ error: "This room is locked" }, 403);
       if (!this.checkpoints.take()) return json({ error: "Too many saves, wait a minute" }, 429);
       const saved = await this.checkpoint(Y.encodeStateAsUpdate(this.document), true);
       return json({ id: saved }, 201);
@@ -364,6 +416,7 @@ export class Room extends YServer<Env> {
     }
 
     if (request.method === "POST" && !id) {
+      if (this.getFlag("locked")) return refuseUpload(request, 403, "This room is locked");
       if (!this.uploads.take()) return json({ error: "Too many uploads, wait a minute" }, 429);
       const tooBig = `File too large (${LIMITS.fileBytes / 1e6} MB max)`;
       const noSpace = `This room is out of file space (${LIMITS.roomFileBytes / 1e6} MB)`;
@@ -421,6 +474,7 @@ export class Room extends YServer<Env> {
     }
 
     if (request.method === "DELETE" && id) {
+      if (this.getFlag("locked")) return json({ error: "This room is locked" }, 403);
       const deleted = sql.exec("DELETE FROM files WHERE id = ?", id).rowsWritten;
       sql.exec("DELETE FROM file_chunks WHERE file_id = ?", id);
       if (!deleted) return json({ error: "not found" }, 404);

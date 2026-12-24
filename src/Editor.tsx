@@ -28,6 +28,8 @@ import HistoryDialog from "./room/HistoryDialog";
 import Toolbar, { ZOOM_MAX, ZOOM_MIN, type Other, type Status } from "./room/Toolbar";
 import { collectRoomFiles, useRunPanel } from "./room/useRunPanel";
 import { useExplain } from "./room/useExplain";
+import { formatLineHash, parseLineHash } from "./room/lineLink";
+import { buildZip } from "./room/zip";
 
 const LANG_EXT: Record<Language, () => Extension> = {
   Markdown: () => markdown(),
@@ -41,6 +43,7 @@ const LANG_EXT: Record<Language, () => Extension> = {
 };
 
 const sizeLimit = EditorState.changeFilter.of((tr) => tr.newDoc.length <= LIMITS.docChars);
+const readOnlyExt = (ro: boolean): Extension => (ro ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []);
 
 const CLOSE_REASONS: Record<number, string> = {
   1008: "You were sending too fast. Reconnecting…",
@@ -66,6 +69,7 @@ type Session = {
   doc: Y.Doc;
   provider: YProvider;
   ytabs: Y.Array<FileTab>;
+  ymeta: Y.Map<string>;
   view: EditorView;
   open: (id: string) => void;
 };
@@ -84,14 +88,20 @@ export default function Editor({ room, viewToken, dark }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const language = useRef(new Compartment());
   const theme = useRef(new Compartment());
+  const readOnlyComp = useRef(new Compartment());
   const session = useRef<Session | null>(null);
   const darkRef = useRef(dark);
+  const lockedRef = useRef(false);
+  const handRaisedAt = useRef(0);
 
   const [status, setStatus] = useState<Status>("connecting");
   const [notice, setNotice] = useState<string | null>(null);
+  const [locked, setLocked] = useState(false);
   const [codeCopied, setCodeCopied] = useState(false);
+  const [lineCopied, setLineCopied] = useState(false);
   const [me, setMe] = useState(getLocalUser);
   const [hand, setHand] = useState(false);
+  const [presenting, setPresenting] = useState(false);
   const [others, setOthers] = useState<Other[]>([]);
   const [following, setFollowing] = useState<number | null>(null);
   const followingRef = useRef<number | null>(null);
@@ -111,6 +121,7 @@ export default function Editor({ room, viewToken, dark }: Props) {
   const [historyDoc, setHistoryDoc] = useState<Y.Doc | null>(null);
   const [panel, setPanel] = useState<PanelTab | null>(null);
 
+  const effectiveReadOnly = readOnly || locked;
   const shownTabs = tabs.length ? tabs : [{ id: MAIN_ID, name: NEW_ROOM_FILE }];
   const activeTab = shownTabs.find((t) => t.id === active) ?? shownTabs[0];
 
@@ -121,7 +132,7 @@ export default function Editor({ room, viewToken, dark }: Props) {
     getAllFiles: () => (session.current ? collectRoomFiles(session.current.doc, tabsRef.current) : []),
     setPanel,
   });
-  const { explain, explainCode } = useExplain(apiBase, !!room, setPanel);
+  const { explain, explainCode } = useExplain(apiBase, !effectiveReadOnly, setPanel);
 
   useEffect(() => {
     const doc = new Y.Doc();
@@ -163,7 +174,7 @@ export default function Editor({ room, viewToken, dark }: Props) {
           EditorView.contentAttributes.of({ "aria-label": `Code editor (${nameOf(id)})` }),
           language.current.of(LANG_EXT[languageOf(nameOf(id))]()),
           theme.current.of(darkRef.current ? oneDark : []),
-          readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : [],
+          readOnlyComp.current.of(readOnlyExt(readOnly || lockedRef.current)),
           yCollab(ytext, awareness, { undoManager }),
         ],
       });
@@ -191,6 +202,25 @@ export default function Editor({ room, viewToken, dark }: Props) {
       publishView();
     };
 
+    const jumpToHash = () => {
+      const target = parseLineHash(location.hash);
+      if (!target) return;
+      if (target.file) {
+        const found = currentTabs().find((t) => t.name.toLowerCase() === target.file!.toLowerCase());
+        if (found && found.id !== activeRef.current) open(found.id);
+      }
+      const total = view.state.doc.lines;
+      const fromLine = Math.min(target.start, total);
+      const toLine = Math.min(target.end, total);
+      const anchor = view.state.doc.line(fromLine).from;
+      const head = view.state.doc.line(toLine).to;
+      view.dispatch({
+        selection: { anchor, head },
+        effects: EditorView.scrollIntoView(anchor, { y: "center" }),
+      });
+    };
+    window.addEventListener("hashchange", jumpToHash);
+
     let lastName = "";
     const syncTabs = () => {
       const list = currentTabs();
@@ -206,12 +236,30 @@ export default function Editor({ room, viewToken, dark }: Props) {
       }
       lastName = nameOf(activeRef.current);
     };
+
+    const syncMeta = () => {
+      syncTabs();
+      const isLocked = ymeta.get("locked") === "1";
+      if (isLocked !== lockedRef.current) {
+        lockedRef.current = isLocked;
+        setLocked(isLocked);
+        view.dispatch({ effects: readOnlyComp.current.reconfigure(readOnlyExt(readOnly || isLocked)) });
+      }
+      const clearedAt = Number(ymeta.get("handsClearedAt") ?? 0);
+      if (clearedAt > 0 && handRaisedAt.current > 0 && clearedAt >= handRaisedAt.current) {
+        handRaisedAt.current = 0;
+        setHand(false);
+        awareness.setLocalStateField("hand", false);
+      }
+    };
     ytabs.observe(syncTabs);
-    ymeta.observe(syncTabs);
-    syncTabs();
+    ymeta.observe(syncMeta);
+    syncMeta();
 
     provider.on("synced", () => {
-      if (!readOnly && ytabs.length === 0) ytabs.push([{ id: MAIN_ID, name: firstName() }]);
+      syncMeta();
+      if (!readOnly && !lockedRef.current && ytabs.length === 0) ytabs.push([{ id: MAIN_ID, name: firstName() }]);
+      jumpToHash();
     });
 
     let lastFollow = "";
@@ -219,7 +267,14 @@ export default function Editor({ room, viewToken, dark }: Props) {
       const list: Other[] = [];
       awareness.getStates().forEach((state, id) => {
         if (id === awareness.clientID || !state.user) return;
-        list.push({ ...state.user, id, hand: !!state.hand, tab: state.view?.tab, line: state.view?.line });
+        list.push({
+          ...state.user,
+          id,
+          hand: !!state.hand,
+          presenting: !!state.presenting,
+          tab: state.view?.tab,
+          line: state.view?.line,
+        });
       });
       list.sort((a, b) => Number(b.hand) - Number(a.hand));
       setOthers(list);
@@ -262,7 +317,7 @@ export default function Editor({ room, viewToken, dark }: Props) {
     yfiles.observe(updateFiles);
 
     async function upload(list: File[]) {
-      if (list.length === 0 || !room) return;
+      if (list.length === 0 || !room || lockedRef.current) return;
       setUploadError(null);
       setUploading("Uploading…");
       try {
@@ -287,14 +342,14 @@ export default function Editor({ room, viewToken, dark }: Props) {
 
     const onPaste = (e: ClipboardEvent) => {
       const list = [...(e.clipboardData?.files ?? [])];
-      if (list.length === 0 || readOnly) return;
+      if (list.length === 0 || readOnly || lockedRef.current) return;
       e.preventDefault();
       e.stopPropagation();
       upload(list);
     };
     const onDrop = (e: DragEvent) => {
       const list = [...(e.dataTransfer?.files ?? [])];
-      if (list.length === 0 || readOnly) return;
+      if (list.length === 0 || readOnly || lockedRef.current) return;
       e.preventDefault();
       e.stopPropagation();
       upload(list);
@@ -305,13 +360,14 @@ export default function Editor({ room, viewToken, dark }: Props) {
     document.addEventListener("drop", onDrop, true);
     document.addEventListener("dragover", onDragOver);
 
-    session.current = { doc, provider, ytabs, view, open };
+    session.current = { doc, provider, ytabs, ymeta, view, open };
 
     return () => {
       session.current = null;
       if (publishTimer) clearTimeout(publishTimer);
+      window.removeEventListener("hashchange", jumpToHash);
       ytabs.unobserve(syncTabs);
-      ymeta.unobserve(syncTabs);
+      ymeta.unobserve(syncMeta);
       yimages.unobserve(updateImages);
       yfiles.unobserve(updateFiles);
       document.removeEventListener("paste", onPaste, true);
@@ -323,6 +379,7 @@ export default function Editor({ room, viewToken, dark }: Props) {
       setTimeout(() => provider.disconnect(), 0);
       doc.destroy();
       activeRef.current = MAIN_ID;
+      lockedRef.current = false;
     };
   }, [room, viewToken, readOnly]);
 
@@ -344,7 +401,7 @@ export default function Editor({ room, viewToken, dark }: Props) {
 
   function replaceTab(id: string, next: FileTab) {
     const s = session.current;
-    if (!s) return;
+    if (!s || effectiveReadOnly) return;
     const index = s.ytabs.toArray().findIndex((t) => t.id === id);
     s.doc.transact(() => {
       if (index === -1) s.ytabs.push([next]);
@@ -369,7 +426,7 @@ export default function Editor({ room, viewToken, dark }: Props) {
 
   function addTab() {
     const s = session.current;
-    if (!s || tabsRef.current.length >= MAX_TABS) return;
+    if (!s || effectiveReadOnly || tabsRef.current.length >= MAX_TABS) return;
     const name = askName(`file${tabsRef.current.length + 1}.js`, null);
     if (!name) return;
     const id = Math.random().toString(36).slice(2, 10);
@@ -378,6 +435,7 @@ export default function Editor({ room, viewToken, dark }: Props) {
   }
 
   function renameTab(id: string) {
+    if (effectiveReadOnly) return;
     const tab = tabsRef.current.find((t) => t.id === id);
     if (!tab) return;
     const name = askName(tab.name, id);
@@ -387,7 +445,7 @@ export default function Editor({ room, viewToken, dark }: Props) {
   function deleteTab(id: string) {
     const s = session.current;
     const tab = tabsRef.current.find((t) => t.id === id);
-    if (!s || !tab || tabsRef.current.length < 2) return;
+    if (!s || effectiveReadOnly || !tab || tabsRef.current.length < 2) return;
     if (!confirm(`Delete ${tab.name} for everyone? (History can bring it back.)`)) return;
     const index = s.ytabs.toArray().findIndex((t) => t.id === id);
     s.doc.transact(() => {
@@ -404,6 +462,36 @@ export default function Editor({ room, viewToken, dark }: Props) {
     a.download = activeTab.name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function downloadZip() {
+    const s = session.current;
+    if (!s) return;
+    const entries = collectRoomFiles(s.doc, shownTabs).map((f) => ({ name: f.name, content: f.text }));
+    const url = URL.createObjectURL(new Blob([buildZip(entries)], { type: "application/zip" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${room ?? "codeshare"}.zip`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function linkLine() {
+    const view = session.current?.view;
+    if (!view) return;
+    const sel = view.state.selection.main;
+    const start = view.state.doc.lineAt(sel.from).number;
+    const end = view.state.doc.lineAt(sel.to).number;
+    const hash = formatLineHash(shownTabs.length > 1 ? activeTab.name : undefined, start, end);
+    const full = `${location.origin}${location.pathname}${hash}`;
+    history.replaceState(null, "", `${location.pathname}${hash}`);
+    try {
+      await navigator.clipboard.writeText(full);
+    } catch {
+      // hash is still updated in the address bar
+    }
+    setLineCopied(true);
+    setTimeout(() => setLineCopied(false), 1500);
   }
 
   function rename() {
@@ -425,15 +513,19 @@ export default function Editor({ room, viewToken, dark }: Props) {
     <>
       <Toolbar
         activeTab={activeTab}
+        tabCount={shownTabs.length}
         readOnly={readOnly}
+        locked={locked}
         kind={runner.kind}
         running={runner.running}
         turtleBusy={runner.turtleBusy}
         zoom={zoom}
         setZoom={setZoom}
         codeCopied={codeCopied}
+        lineCopied={lineCopied}
         explainBusy={!!explain?.busy}
         hand={hand}
+        presenting={presenting}
         status={status}
         notice={notice}
         onDismissNotice={() => setNotice(null)}
@@ -448,7 +540,9 @@ export default function Editor({ room, viewToken, dark }: Props) {
           setCodeCopied(true);
           setTimeout(() => setCodeCopied(false), 1500);
         }}
+        onLinkLine={linkLine}
         onDownload={download}
+        onDownloadZip={downloadZip}
         onHistory={() => setHistoryDoc(session.current?.doc ?? null)}
         onExplain={() => {
           const view = session.current?.view;
@@ -458,8 +552,22 @@ export default function Editor({ room, viewToken, dark }: Props) {
           explainCode(text, activeTab.name);
         }}
         onToggleHand={() => {
-          session.current?.provider.awareness.setLocalStateField("hand", !hand);
-          setHand(!hand);
+          const next = !hand;
+          handRaisedAt.current = next ? Date.now() : 0;
+          session.current?.provider.awareness.setLocalStateField("hand", next);
+          setHand(next);
+        }}
+        onClearHands={() => {
+          const now = Date.now();
+          handRaisedAt.current = 0;
+          setHand(false);
+          session.current?.provider.awareness.setLocalStateField("hand", false);
+          session.current?.ymeta.set("handsClearedAt", String(now));
+        }}
+        onTogglePresenting={() => {
+          const next = !presenting;
+          setPresenting(next);
+          session.current?.provider.awareness.setLocalStateField("presenting", next);
         }}
         onRename={rename}
         onFollow={follow}
@@ -469,7 +577,7 @@ export default function Editor({ room, viewToken, dark }: Props) {
           <Tabs
             tabs={shownTabs}
             active={activeTab.id}
-            readOnly={readOnly}
+            readOnly={effectiveReadOnly}
             onOpen={(id) => session.current?.open(id)}
             onAdd={addTab}
             onRename={renameTab}
@@ -491,14 +599,14 @@ export default function Editor({ room, viewToken, dark }: Props) {
               preview={runner.preview}
               onPreviewLog={runner.addLine}
               explain={explain}
-              canExplain={!readOnly}
+              canExplain={!effectiveReadOnly}
               turtle={runner.turtleOn}
             />
           )}
         </div>
         <Sidebar
           base={apiBase}
-          readOnly={readOnly}
+          readOnly={effectiveReadOnly}
           images={images}
           files={files}
           error={uploadError}

@@ -4,7 +4,18 @@ import LinksPanel from "./LinksPanel";
 // The teacher's dashboard: every room the directory knows about, with End and Delete.
 // The admin token is kept in this browser only.
 
-type Room = { name: string; size: number; people: number; images: number; files: number; lastEdit: number | null; expires: number | null; updated: number };
+type Room = {
+  name: string;
+  size: number;
+  people: number;
+  images: number;
+  files: number;
+  lastEdit: number | null;
+  expires: number | null;
+  updated: number;
+  pinned?: boolean;
+  locked?: boolean;
+};
 type Data = { rooms: Room[]; totals: { rooms: number; active: number; people: number; bytes: number } };
 
 const KEY = "codeshare-admin-token";
@@ -79,6 +90,18 @@ export default function AdminPage() {
       clearInterval(id);
     };
   }, [token, refresh]);
+
+  async function toggleFlag(room: Room, kind: "lock" | "pin") {
+    const next = kind === "lock" ? !room.locked : !room.pinned;
+    setBusy(`${room.name}:${kind}`);
+    try {
+      await api(`rooms/${encodeURIComponent(room.name)}/${kind}`, "POST", kind === "lock" ? { locked: next } : { pinned: next });
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "That didn't work");
+    }
+    setBusy(null);
+  }
 
   async function act(room: Room, action: "end" | "delete") {
     const ask =
@@ -207,14 +230,20 @@ export default function AdminPage() {
             <tbody>
               {rooms.map((r) => (
                 <tr key={r.name} className={r.people > 0 ? "live" : ""}>
-                  <td><a href={`/${r.name}`} target="_blank" rel="noreferrer">/{r.name}</a></td>
+                  <td>
+                    <a href={`/${r.name}`} target="_blank" rel="noreferrer">/{r.name}</a>
+                    {r.pinned && <span className="room-tag" title="Pinned: does not expire">Pinned</span>}
+                    {r.locked && <span className="room-tag locked" title="Locked: read-only for everyone">Locked</span>}
+                  </td>
                   <td>{r.people > 0 ? <span className="online">● {r.people}</span> : <span className="side-note">0</span>}</td>
                   <td>{size(r.size)}</td>
                   <td>{r.files + r.images > 0 ? `${r.images} img, ${r.files} files` : "–"}</td>
                   <td>{ago(r.lastEdit)}</td>
-                  <td>{until(r.expires)}</td>
+                  <td>{r.pinned ? "Never" : until(r.expires)}</td>
                   <td>
                     <div className="admin-actions">
+                      <button className="btn small" disabled={!!busy} onClick={() => toggleFlag(r, "pin")}>{r.pinned ? "Unpin" : "Pin"}</button>
+                      <button className="btn small" disabled={!!busy} onClick={() => toggleFlag(r, "lock")}>{r.locked ? "Unlock" : "Lock"}</button>
                       <button className="btn small" disabled={r.people === 0 || !!busy} onClick={() => act(r, "end")}>End</button>
                       <button className="btn small danger" disabled={!!busy} onClick={() => act(r, "delete")}>Delete</button>
                     </div>

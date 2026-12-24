@@ -73,15 +73,17 @@ export async function handleAdmin(request: Request, env: Env, path: string) {
     return json({ ok: true }, 200);
   }
 
-  const action = path.match(/^\/api\/admin\/rooms\/([^/]+)\/(end|delete)$/);
+  const action = path.match(/^\/api\/admin\/rooms\/([^/]+)\/(end|delete|lock|pin)$/);
   if (action && request.method === "POST") {
     const room = roomFromPath(action[1]);
     if (!room) return json({ error: "bad room" }, 400);
     const url = new URL(request.url);
     url.pathname = `/internal/admin/${action[2]}`;
     const headers = new Headers({ "x-codeshare-admin": env.ADMIN_TOKEN });
+    const contentType = request.headers.get("Content-Type");
+    if (contentType) headers.set("Content-Type", contentType);
     const stub = await getServerByName(env.Room, room);
-    return stub.fetch(new Request(url, { method: "POST", headers }));
+    return stub.fetch(new Request(url, { method: "POST", headers, body: action[2] === "lock" || action[2] === "pin" ? request.body : undefined }));
   }
   return json({ error: "not found" }, 404);
 }

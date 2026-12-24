@@ -22,15 +22,26 @@ export type RoomReport = {
   files: number;
   lastEdit: number | null;
   expires: number | null;
+  pinned?: boolean;
+  locked?: boolean;
 };
-export type RoomRow = RoomReport & { name: string; updated: number };
+export type RoomRow = RoomReport & { name: string; updated: number; pinned: boolean; locked: boolean };
 
 export class Directory extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS rooms (
       name TEXT PRIMARY KEY, size INTEGER, people INTEGER, images INTEGER, files INTEGER,
-      last_edit INTEGER, expires INTEGER, updated INTEGER)`);
+      last_edit INTEGER, expires INTEGER, updated INTEGER,
+      pinned INTEGER NOT NULL DEFAULT 0, locked INTEGER NOT NULL DEFAULT 0)`);
+    // Upgrade existing SQLite databases created before pinned/locked existed.
+    for (const col of ["pinned", "locked"]) {
+      try {
+        ctx.storage.sql.exec(`ALTER TABLE rooms ADD COLUMN ${col} INTEGER NOT NULL DEFAULT 0`);
+      } catch {
+        // column already exists
+      }
+    }
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS links (
       slug TEXT PRIMARY KEY, url TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', expires INTEGER,
       created INTEGER NOT NULL, clicks INTEGER NOT NULL DEFAULT 0, last_click INTEGER)`);
@@ -96,11 +107,11 @@ export class Directory extends DurableObject<Env> {
 
   report(name: string, r: RoomReport) {
     this.ctx.storage.sql.exec(
-      `INSERT INTO rooms (name, size, people, images, files, last_edit, expires, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO rooms (name, size, people, images, files, last_edit, expires, updated, pinned, locked) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (name) DO UPDATE SET size = excluded.size, people = excluded.people, images = excluded.images,
          files = excluded.files, last_edit = COALESCE(excluded.last_edit, rooms.last_edit), expires = excluded.expires,
-         updated = excluded.updated`,
-      name, r.size, r.people, r.images, r.files, r.lastEdit, r.expires, Date.now(),
+         updated = excluded.updated, pinned = excluded.pinned, locked = excluded.locked`,
+      name, r.size, r.people, r.images, r.files, r.lastEdit, r.expires, Date.now(), r.pinned ? 1 : 0, r.locked ? 1 : 0,
     );
   }
 
@@ -110,7 +121,7 @@ export class Directory extends DurableObject<Env> {
 
   list(): RoomRow[] {
     return this.ctx.storage.sql
-      .exec("SELECT * FROM rooms ORDER BY people DESC, COALESCE(last_edit, updated) DESC")
+      .exec("SELECT * FROM rooms ORDER BY pinned DESC, people DESC, COALESCE(last_edit, updated) DESC")
       .toArray()
       .map((r) => ({
         name: r.name as string,
@@ -121,6 +132,8 @@ export class Directory extends DurableObject<Env> {
         lastEdit: r.last_edit as number | null,
         expires: r.expires as number | null,
         updated: r.updated as number,
+        pinned: Boolean(r.pinned),
+        locked: Boolean(r.locked),
       }));
   }
 }

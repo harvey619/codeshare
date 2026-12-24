@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { CATEGORIES, TOOLS, type Category, type Tool } from "./registry";
 
 const FAVS = "tools.favs";
@@ -50,6 +50,11 @@ function Index({ unknown }: { unknown: string }) {
   const [category, setCategory] = useState<Category | "All">("All");
   const [favs, setFavs] = useState(() => loadList(FAVS));
   const [recent] = useState(() => loadList(RECENT));
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (window.matchMedia?.("(pointer: fine)").matches) searchRef.current?.focus();
+  }, []);
 
   const shown = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -76,13 +81,13 @@ function Index({ unknown }: { unknown: string }) {
         <h1>Small tools that just work.</h1>
         <p>{TOOLS.length} free tools for class and code. No sign-up, and your files stay on your device.</p>
         <input
+          ref={searchRef}
           className="tools-search"
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search tools: “pdf”, “compress”, “python”…"
+          placeholder="Search tools: pdf, python, diff…"
           aria-label="Search tools"
-          autoFocus
           onKeyDown={(e) => {
             if (e.key === "Enter" && shown.length > 0) location.href = `/tools/${shown[0].slug}`;
           }}
