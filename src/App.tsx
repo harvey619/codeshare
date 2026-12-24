@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { classReturnPath, resolveRoom } from "./room";
 import { getTheme, saveTheme, type Theme } from "./theme";
+import { usePwa } from "./pwa";
 import NewRoomDialog from "./NewRoomDialog";
 
 const Editor = lazy(() => import("./Editor"));
@@ -15,6 +16,8 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     saveTheme(theme);
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (meta) meta.content = theme === "dark" ? "#0b0e14" : "#f4f6fb";
   }, [theme]);
 
   const toggle = (
@@ -59,14 +62,27 @@ export default function App() {
 }
 
 function Header({ label, actions }: { label: string; actions: ReactNode }) {
+  const { canInstall, isOffline, install } = usePwa();
   return (
-    <header>
+    <header className="app-header">
       <a className="brand" href="/">
         <img src="/favicon.svg" alt="" />
-        harveys
+        <span>harveys</span>
       </a>
       <span className="room">{label}</span>
-      <div className="actions">{actions}</div>
+      {isOffline && (
+        <span className="net-pill offline" role="status" title="You are offline — cached tools still work">
+          Offline
+        </span>
+      )}
+      <div className="actions">
+        {canInstall && (
+          <button className="btn install-btn" onClick={() => void install()} title="Install harveys as an app for offline use">
+            ↓ Install
+          </button>
+        )}
+        {actions}
+      </div>
     </header>
   );
 }

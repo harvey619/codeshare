@@ -1,8 +1,16 @@
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { CATEGORIES, TOOLS, type Category, type Tool } from "./registry";
+import { usePwa } from "../pwa";
 
 const FAVS = "tools.favs";
 const RECENT = "tools.recent";
+
+const STUDIO_SHORTCUTS = [
+  { href: "/tools/web", icon: "⚡", label: "Web Studio", tag: "HTML · CSS · JS" },
+  { href: "/tools/python", icon: "🐍", label: "Python + Pygame", tag: "Cloud Sync" },
+  { href: "/tools/whiteboard", icon: "✏️", label: "Whiteboard", tag: "Canvas" },
+  { href: "/", icon: "⌘", label: "Live Code Room", tag: "Multiplayer" },
+];
 
 function loadList(key: string): string[] {
   try {
@@ -115,6 +123,7 @@ function Index({ unknown }: { unknown: string }) {
   const [favs, setFavs] = useState(() => loadList(FAVS));
   const [recent] = useState(() => loadList(RECENT));
   const searchRef = useRef<HTMLInputElement>(null);
+  const { canInstall, isOffline, offlineReady, isStandalone, install } = usePwa();
 
   useEffect(() => {
     if (window.matchMedia?.("(pointer: fine)").matches) searchRef.current?.focus();
@@ -150,20 +159,53 @@ function Index({ unknown }: { unknown: string }) {
   return (
     <main className="tools index">
       <section className="tools-hero">
-        <h1>Small tools that just work.</h1>
-        <p>{TOOLS.length} free tools for class and code. No sign-up, and your files stay on your device.</p>
-        <input
-          ref={searchRef}
-          className="tools-search"
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search tools: pdf, python, diff…"
-          aria-label="Search tools"
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && shown.length > 0) location.href = `/tools/${shown[0].slug}`;
-          }}
-        />
+        <div className="hero-eyebrow">
+          <span className={`hero-dot${isOffline ? " off" : ""}`} aria-hidden="true" />
+          <span>{TOOLS.length} local-first tools</span>
+          <span className="hero-sep" aria-hidden="true">·</span>
+          <span>{isOffline ? "Offline mode" : offlineReady ? "Offline ready" : "Zero sign-up"}</span>
+          {canInstall && (
+            <button className="hero-install" onClick={() => void install()}>
+              ↓ Install app
+            </button>
+          )}
+        </div>
+
+        <h1>
+          Small tools that <span className="hero-accent">just work.</span>
+        </h1>
+        <p>Fast studios and utilities for code, media, and class. Everything runs locally in your browser — even without internet.</p>
+
+        <div className="search-wrap">
+          <svg className="search-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <circle cx="9" cy="9" r="6" stroke="currentColor" strokeWidth="1.75" />
+            <path d="m13.5 13.5 4 4" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+          </svg>
+          <input
+            ref={searchRef}
+            className="tools-search"
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search tools: python, web, pdf, diff…"
+            aria-label="Search tools"
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && shown.length > 0) location.href = `/tools/${shown[0].slug}`;
+            }}
+          />
+          <kbd className="search-kbd" aria-hidden="true">/</kbd>
+        </div>
+
+        <nav className="studio-dock" aria-label="Quick launch studios">
+          {STUDIO_SHORTCUTS.map((s) => (
+            <a key={s.href} className="studio-pill" href={s.href}>
+              <span className="studio-pill-icon" aria-hidden="true">{s.icon}</span>
+              <span className="studio-pill-label">{s.label}</span>
+              <span className="studio-pill-tag">{s.tag}</span>
+            </a>
+          ))}
+        </nav>
+
         <div className="tools-cats" role="group" aria-label="Category">
           {(["All", ...CATEGORIES] as const).map((c) => (
             <button key={c} className={`cat${category === c ? " active" : ""}`} aria-pressed={category === c} onClick={() => setCategory(c)}>
@@ -176,45 +218,96 @@ function Index({ unknown }: { unknown: string }) {
       {unknown && <p className="side-note error">No tool called “{unknown}”.</p>}
 
       {!filtering && favs.length > 0 && (
-        <section>
-          <h2>Your favourites</h2>
+        <section className="tool-section">
+          <div className="section-head">
+            <span className="section-dot fav-dot" aria-hidden="true" />
+            <h2>Your favourites</h2>
+            <span className="section-count">{bySlug(favs).length}</span>
+            <span className="section-rule" aria-hidden="true" />
+          </div>
           <ul className="tool-list">{bySlug(favs).map(card)}</ul>
         </section>
       )}
       {!filtering && recent.length > 0 && (
-        <section>
-          <h2>Recently used</h2>
+        <section className="tool-section">
+          <div className="section-head">
+            <span className="section-dot recent-dot" aria-hidden="true" />
+            <h2>Recently used</h2>
+            <span className="section-count">{bySlug(recent).length}</span>
+            <span className="section-rule" aria-hidden="true" />
+          </div>
           <ul className="tool-list">{bySlug(recent).map(card)}</ul>
         </section>
       )}
 
       {filtering ? (
-        <section>
-          <h2>{shown.length} {shown.length === 1 ? "tool" : "tools"}</h2>
+        <section className="tool-section">
+          <div className="section-head">
+            <span className="section-dot" aria-hidden="true" />
+            <h2>{shown.length} {shown.length === 1 ? "tool" : "tools"}</h2>
+            <span className="section-rule" aria-hidden="true" />
+          </div>
           {shown.length === 0 && <p className="side-note">Nothing matches. Try a different word.</p>}
           <ul className="tool-list">{shown.map(card)}</ul>
         </section>
       ) : (
-        CATEGORIES.map((c) => (
-          <section key={c}>
-            <h2>{c}</h2>
-            <ul className="tool-list">{TOOLS.filter((t) => t.category === c).map(card)}</ul>
-          </section>
-        ))
+        CATEGORIES.map((c) => {
+          const items = TOOLS.filter((t) => t.category === c);
+          return (
+            <section key={c} className="tool-section" data-cat={c}>
+              <div className="section-head">
+                <span className="section-dot" aria-hidden="true" />
+                <h2>{c}</h2>
+                <span className="section-count">{items.length}</span>
+                <span className="section-rule" aria-hidden="true" />
+              </div>
+              <ul className="tool-list">{items.map(card)}</ul>
+            </section>
+          );
+        })
       )}
+
+      <footer className="tools-footer">
+        <span>Private by default · Files stay on your device</span>
+        <span className="tools-footer-right">
+          {isStandalone ? (
+            <span className="pwa-badge">Installed app ✓</span>
+          ) : canInstall ? (
+            <button className="btn small" onClick={() => void install()}>↓ Install for offline use</button>
+          ) : offlineReady ? (
+            <span className="pwa-badge">Offline ready · PWA</span>
+          ) : null}
+        </span>
+      </footer>
     </main>
   );
 }
 
 function Card({ tool, fav, onFav }: { tool: Tool; fav: boolean; onFav: () => void }) {
+  function onMove(e: MouseEvent<HTMLLIElement>) {
+    const r = e.currentTarget.getBoundingClientRect();
+    e.currentTarget.style.setProperty("--mx", `${e.clientX - r.left}px`);
+    e.currentTarget.style.setProperty("--my", `${e.clientY - r.top}px`);
+  }
+
   return (
-    <li className="tool-card">
+    <li className={`tool-card${tool.wide ? " is-studio" : ""}`} data-cat={tool.category} onMouseMove={onMove}>
       <a href={`/tools/${tool.slug}`}>
-        <span className="tool-icon" aria-hidden="true">{tool.icon}</span>
+        <div className="tool-card-top">
+          <span className="tool-icon" aria-hidden="true">{tool.icon}</span>
+          {tool.wide && <span className="studio-tag">Studio</span>}
+        </div>
         <strong>{tool.name}</strong>
         <span className="tool-blurb">{tool.blurb}</span>
+        <span className="tool-go" aria-hidden="true">Open ↗</span>
       </a>
-      <button className={`fav${fav ? " on" : ""}`} onClick={onFav} aria-pressed={fav} aria-label={`${fav ? "Remove" : "Add"} ${tool.name} ${fav ? "from" : "to"} favourites`} title={fav ? "Remove from favourites" : "Add to favourites"}>
+      <button
+        className={`fav${fav ? " on" : ""}`}
+        onClick={onFav}
+        aria-pressed={fav}
+        aria-label={`${fav ? "Remove" : "Add"} ${tool.name} ${fav ? "from" : "to"} favourites`}
+        title={fav ? "Remove from favourites" : "Add to favourites"}
+      >
         {fav ? "★" : "☆"}
       </button>
     </li>

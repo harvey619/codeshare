@@ -352,3 +352,25 @@ test("web playground cloud save & load with username and PIN across devices", as
   await ctxA.close();
   await ctxB.close();
 });
+
+test("PWA manifest, icons, service worker and offline status work", async ({ page, request }) => {
+  const manifestRes = await request.get("/manifest.webmanifest");
+  expect(manifestRes.ok()).toBeTruthy();
+  const manifest = await manifestRes.json();
+  expect(manifest.short_name).toBe("harveys");
+  expect(manifest.display).toBe("standalone");
+  expect(manifest.icons.length).toBeGreaterThanOrEqual(3);
+
+  for (const icon of ["/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/sw.js"]) {
+    const res = await request.get(icon);
+    expect(res.ok(), `expected ${icon} to load`).toBeTruthy();
+  }
+
+  await page.goto("/tools");
+  const swRegistered = await page.evaluate(async () => {
+    if (!("serviceWorker" in navigator)) return false;
+    const reg = await navigator.serviceWorker.ready;
+    return !!reg.active;
+  });
+  expect(swRegistered).toBe(true);
+});
