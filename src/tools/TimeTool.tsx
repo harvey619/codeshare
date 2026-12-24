@@ -2,6 +2,16 @@ import { useEffect, useState } from "react";
 import { parseTimestamp } from "./lib";
 import { CopyButton } from "./shared";
 
+const WORLD_ZONES: [string, string][] = [
+  ["UTC", "UTC"],
+  ["Hong Kong", "Asia/Hong_Kong"],
+  ["Tokyo", "Asia/Tokyo"],
+  ["London", "Europe/London"],
+  ["New York", "America/New_York"],
+  ["San Francisco", "America/Los_Angeles"],
+  ["Sydney", "Australia/Sydney"],
+];
+
 function relative(date: Date, now: number) {
   const s = Math.round((date.getTime() - now) / 1000);
   const abs = Math.abs(s);
@@ -10,13 +20,28 @@ function relative(date: Date, now: number) {
   return s === 0 ? "now" : s < 0 ? `${label} ago` : `in ${label}`;
 }
 
-// <input type="datetime-local"> wants local time as YYYY-MM-DDTHH:mm:ss
+function formatDuration(ms: number) {
+  const abs = Math.abs(Math.round(ms / 1000));
+  const days = Math.floor(abs / 86400);
+  const hours = Math.floor((abs % 86400) / 3600);
+  const mins = Math.floor((abs % 3600) / 60);
+  const secs = abs % 60;
+  const parts = [];
+  if (days) parts.push(`${days}d`);
+  if (hours) parts.push(`${hours}h`);
+  if (mins) parts.push(`${mins}m`);
+  if (secs || parts.length === 0) parts.push(`${secs}s`);
+  return `${parts.join(" ")} (${abs.toLocaleString()} seconds)`;
+}
+
 const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
 
 export default function TimeTool() {
   const [now, setNow] = useState(() => Date.now());
   const [stamp, setStamp] = useState(() => String(Math.floor(Date.now() / 1000)));
   const [local, setLocal] = useState(() => toLocalInput(new Date()));
+  const [diffA, setDiffA] = useState(() => toLocalInput(new Date()));
+  const [diffB, setDiffB] = useState(() => toLocalInput(new Date(Date.now() + 7 * 86400_000)));
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
@@ -34,6 +59,11 @@ export default function TimeTool() {
         ["Relative", relative(date, now)],
       ]
     : [];
+
+  const da = diffA ? new Date(diffA) : null;
+  const db = diffB ? new Date(diffB) : null;
+  const diffMs = da && db && !Number.isNaN(da.getTime()) && !Number.isNaN(db.getTime()) ? db.getTime() - da.getTime() : null;
+  const refDate = date ?? new Date(now);
 
   return (
     <div className="stack">
@@ -71,6 +101,43 @@ export default function TimeTool() {
               <tr><th>Milliseconds</th><td>{fromLocal.getTime()}</td><td><CopyButton text={String(fromLocal.getTime())} /></td></tr>
             </tbody>
           </table>
+        )}
+      </section>
+
+      <section className="card">
+        <h2>World time zones</h2>
+        <table className="grid-table">
+          <tbody>
+            {WORLD_ZONES.map(([label, tz]) => {
+              const formatted = refDate.toLocaleString([], { timeZone: tz, dateStyle: "medium", timeStyle: "medium" });
+              return (
+                <tr key={tz}>
+                  <th>{label}</th>
+                  <td>{formatted}</td>
+                  <td><CopyButton text={formatted} /></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </section>
+
+      <section className="card">
+        <h2>Difference between two dates</h2>
+        <div className="diff-inputs">
+          <label>
+            From
+            <input className="code-input" type="datetime-local" step={1} value={diffA} onChange={(e) => setDiffA(e.target.value)} />
+          </label>
+          <label>
+            To
+            <input className="code-input" type="datetime-local" step={1} value={diffB} onChange={(e) => setDiffB(e.target.value)} />
+          </label>
+        </div>
+        {diffMs !== null && (
+          <p className="json-status ok" role="status">
+            {diffMs === 0 ? "Same moment" : `${formatDuration(diffMs)}${diffMs < 0 ? " earlier" : ""}`}
+          </p>
         )}
       </section>
     </div>

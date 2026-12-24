@@ -92,7 +92,15 @@ button.person:hover { text-decoration: underline; }
 .editor .cm-scroller { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
 .editor .cm-editor.cm-focused { outline: none; }
 
-.workspace { flex: 1; display: flex; min-height: 0; }
+.workspace { position: relative; flex: 1; display: flex; min-height: 0; }
+.workspace.dragging .sidebar { border-color: var(--accent); }
+.drop-overlay {
+  position: absolute; inset: 8px; z-index: 25; pointer-events: none;
+  display: grid; place-items: center; border-radius: 12px;
+  border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  font-size: 16px; font-weight: 600; color: var(--accent);
+}
+.drop-over { outline: 2px dashed var(--accent) !important; outline-offset: -2px; }
 .sidebar {
   width: 240px; flex-shrink: 0; overflow-y: auto;
   display: flex; flex-direction: column; gap: 12px;
@@ -535,7 +543,11 @@ button.chip { cursor: pointer; }
 .crop-stage { position: relative; width: 100%; max-height: 62vh; margin: 0 auto; user-select: none; touch-action: none; background: var(--border); border-radius: 8px; overflow: hidden; }
 .crop-stage img { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .crop-box { position: absolute; cursor: move; border: 2px solid #fff; box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.55); }
-.crop-handle { position: absolute; right: -9px; bottom: -9px; width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 2px solid var(--accent); cursor: nwse-resize; }
+.crop-handle { position: absolute; width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 2px solid var(--accent); }
+.crop-handle.nw { left: -9px; top: -9px; cursor: nwse-resize; }
+.crop-handle.ne { right: -9px; top: -9px; cursor: nesw-resize; }
+.crop-handle.sw { left: -9px; bottom: -9px; cursor: nesw-resize; }
+.crop-handle.se { right: -9px; bottom: -9px; cursor: nwse-resize; }
 
 /* ---- Colour ---- */
 .colour-top { display: grid; grid-template-columns: 180px 1fr; gap: 16px; align-items: start; }
@@ -747,3 +759,47 @@ body.py-resizing iframe, body.py-resizing .turtle-stage { pointer-events: none; 
 .qr-box { align-items: center; max-width: min(92vw, 520px); }
 .qr-box img { width: min(80vw, 420px); height: auto; border-radius: 8px; background: #fff; }
 .qr-text { font-size: clamp(18px, 4vw, 26px); font-family: ui-monospace, "SF Mono", Menlo, monospace; word-break: break-all; text-align: center; }
+
+/* ---- Tool upgrades (quick jump, tree, split diff, binary, csv, layout) ---- */
+.tool-jump-btn { margin-left: auto; gap: 6px; }
+.tool-jump-btn kbd { font: 11px ui-monospace, monospace; padding: 1px 4px; border: 1px solid var(--border); border-radius: 4px; color: var(--muted); }
+.jump-dialog { width: min(480px, calc(100vw - 32px)); }
+.jump-list { list-style: none; margin: 4px 0 0; padding: 0; max-height: 55vh; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.jump-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; color: var(--text); text-decoration: none; }
+.jump-item:hover, .jump-item.active { background: var(--bg); }
+.jump-item .side-note { margin-left: auto; }
+
+.json-tree { padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font: 13px/1.6 ui-monospace, "SF Mono", Menlo, monospace; overflow: auto; max-height: 60vh; }
+.tree-branch summary { cursor: pointer; }
+.tree-children { padding-left: 18px; border-left: 1px solid var(--border); margin-left: 4px; }
+.tree-key { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; }
+.tree-key:hover { text-decoration: underline; }
+.tree-val.string { color: var(--live); }
+.tree-val.number { color: #d97706; }
+.tree-val.boolean, .tree-val.null { color: var(--muted); }
+
+.diff-gap { padding: 4px 12px; font-size: 12px; color: var(--muted); background: var(--bg); border-block: 1px solid var(--border); }
+.diff-split-row { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid color-mix(in srgb, var(--border) 40%, transparent); }
+.diff-cell { display: grid; grid-template-columns: 3.2em 1fr; min-width: 0; overflow-x: auto; padding-right: 8px; }
+.diff-cell + .diff-cell { border-left: 1px solid var(--border); }
+.diff-cell.add { background: color-mix(in srgb, var(--live) 14%, transparent); }
+.diff-cell.del { background: color-mix(in srgb, var(--offline) 14%, transparent); }
+.diff-cell.empty { background: color-mix(in srgb, var(--border) 25%, transparent); }
+.diff-cell code { white-space: pre; font: inherit; }
+.diff-cell .no { color: var(--muted); text-align: right; padding-right: 8px; user-select: none; }
+@media (max-width: 720px) { .diff-split-row { grid-template-columns: 1fr; } .diff-cell + .diff-cell { border-left: 0; border-top: 1px dashed var(--border); } }
+
+.base-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.bad-input { border-color: var(--offline) !important; }
+.bit-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(36px, 1fr)); gap: 6px; }
+.bit { display: flex; flex-direction: column; align-items: center; padding: 8px 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--muted); cursor: pointer; font: 14px ui-monospace, monospace; }
+.bit.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.bit small { font-size: 10px; opacity: 0.75; }
+
+.sort-head { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; font-weight: 600; }
+.sort-head:hover { color: var(--accent); }
+
+.layout-stage { min-height: 220px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.layout-box { display: grid; place-items: center; min-width: 64px; padding: 12px 18px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 18%, var(--bg)); border: 1px solid var(--accent); font: 700 18px ui-monospace, monospace; color: var(--accent); }
+.board-wrap:fullscreen { padding: 12px; background: var(--bg); }
+.py-editor .cm-editor { font-size: inherit; }

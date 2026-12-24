@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Device, FromWorker, ToWorker } from "./bg.worker";
+import { canvasBlob, copyImageBlob } from "./util";
+import { sendImageToTool, takeHandoffImage } from "./handoff";
 
-const MAX_SIDE = 4096; // bigger photos are scaled down first to keep memory sane
+const MAX_SIDE = 4096;
 const MAX_FILE = 25_000_000;
-
-// Set after WebGPU fails once on this device, so later images go straight to the CPU.
 let cpuOnly = false;
 
+type BgFill = "transparent" | "white" | "black" | "blur" | "custom";
 type Phase =
   | { kind: "idle" }
   | { kind: "loading"; percent: number | null; device: Device | null; fellBack?: boolean }
@@ -29,16 +30,60 @@ async function decode(file: File) {
 export default function BgTool() {
   const worker = useRef<Worker | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const resultData = useRef<{ orig: ImageData; mask: Uint8Array; width: number; height: number } | null>(null);
+  const afterBlob = useRef<Blob | null>(null);
+
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [before, setBefore] = useState<string | null>(null);
   const [after, setAfter] = useState<string | null>(null);
   const [name, setName] = useState("image");
   const [dragging, setDragging] = useState(false);
+  const [fill, setFill] = useState<BgFill>("transparent");
+  const [customColor, setCustomColor] = useState("#7c5cff");
+  const [copied, setCopied] = useState(false);
   const busy = phase.kind === "loading" || phase.kind === "working";
 
   useEffect(() => () => worker.current?.terminate(), []);
   useEffect(() => () => void (before && URL.revokeObjectURL(before)), [before]);
   useEffect(() => () => void (after && URL.revokeObjectURL(after)), [after]);
+
+  const composite = useCallback(async (mode: BgFill, color: string) => {
+    const data = resultData.current;
+    if (!data) return;
+    const { orig, mask, width, height } = data;
+    const fgCanvas = document.createElement("canvas");
+    fgCanvas.width = width;
+    fgCanvas.height = height;
+    const fgCtx = fgCanvas.getContext("2d")!;
+    const cut = new ImageData(new Uint8ClampedArray(orig.data), width, height);
+    for (let i = 0; i < mask.length; i++) cut.data[i * 4 + 3] = mask[i];
+    fgCtx.putImageData(cut, 0, 0);
+
+    const out = document.createElement("canvas");
+    out.width = width;
+    out.height = height;
+    const ctx = out.getContext("2d")!;
+    if (mode === "white" || mode === "black" || mode === "custom") {
+      ctx.fillStyle = mode === "white" ? "#ffffff" : mode === "black" ? "#111111" : color;
+      ctx.fillRect(0, 0, width, height);
+    } else if (mode === "blur") {
+      const bgCanvas = document.createElement("canvas");
+      bgCanvas.width = width;
+      bgCanvas.height = height;
+      bgCanvas.getContext("2d")!.putImageData(orig, 0, 0);
+      ctx.filter = `blur(${Math.max(8, Math.round(Math.max(width, height) * 0.018))}px)`;
+      ctx.drawImage(bgCanvas, 0, 0);
+      ctx.filter = "none";
+    }
+    ctx.drawImage(fgCanvas, 0, 0);
+    const blob = await canvasBlob(out, "image/png");
+    afterBlob.current = blob;
+    setAfter(URL.createObjectURL(blob));
+  }, []);
+
+  useEffect(() => {
+    if (phase.kind === "done") composite(fill, customColor);
+  }, [phase.kind, fill, customColor, composite]);
 
   function getWorker() {
     worker.current ??= new Worker(new URL("./bg.worker.ts", import.meta.url), { type: "module" });
@@ -59,6 +104,8 @@ export default function BgTool() {
     setName(file.name.replace(/\.[^.]+$/, "") || "image");
     setBefore(URL.createObjectURL(file));
     setAfter(null);
+    resultData.current = null;
+    afterBlob.current = null;
     setPhase({ kind: "loading", percent: null, device: null });
 
     let decoded;
@@ -67,10 +114,9 @@ export default function BgTool() {
     } catch {
       return setPhase({ kind: "error", message: "Couldn't read that image." });
     }
-    const { canvas, ctx, width, height } = decoded;
+    const { ctx, width, height } = decoded;
     const pixels = ctx.getImageData(0, 0, width, height);
 
-    // Keep a copy: the buffer we send is transferred, and a CPU retry needs it again.
     const send = (w: Worker) => {
       const copy = pixels.data.slice().buffer;
       w.onmessage = onMessage;
@@ -90,23 +136,19 @@ export default function BgTool() {
       } else if (msg.type === "error") {
         setPhase({ kind: "error", message: `Background removal failed: ${msg.message}` });
       } else if (msg.type === "mask") {
-        const alpha = new Uint8Array(msg.mask);
-        for (let i = 0; i < alpha.length; i++) pixels.data[i * 4 + 3] = alpha[i];
-        ctx.putImageData(pixels, 0, 0);
-        const blob = await canvas.convertToBlob({ type: "image/png" });
-        setAfter(URL.createObjectURL(blob));
+        resultData.current = { orig: pixels, mask: new Uint8Array(msg.mask), width, height };
         setPhase({ kind: "done" });
       }
     };
     send(getWorker());
   }
 
-  // Paste an image anywhere on the page.
   const runRef = useRef(run);
   useEffect(() => {
     runRef.current = run;
   });
   useEffect(() => {
+    takeHandoffImage("bg").then((file) => file && runRef.current(file));
     const onPaste = (e: ClipboardEvent) => {
       const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith("image/"));
       if (file) {
@@ -181,6 +223,18 @@ export default function BgTool() {
 
       {status()}
 
+      {phase.kind === "done" && (
+        <div className="json-bar">
+          <span>Background</span>
+          <div className="seg" role="group" aria-label="Background fill">
+            {([["transparent", "Transparent"], ["white", "White"], ["black", "Black"], ["blur", "Blur"], ["custom", "Colour"]] as const).map(([m, label]) => (
+              <button key={m} className={fill === m ? "active" : ""} aria-pressed={fill === m} onClick={() => setFill(m)}>{label}</button>
+            ))}
+          </div>
+          {fill === "custom" && <input type="color" value={customColor} onChange={(e) => setCustomColor(e.target.value)} aria-label="Background colour" />}
+        </div>
+      )}
+
       {before && (
         <div className="bg-compare">
           <figure>
@@ -189,15 +243,32 @@ export default function BgTool() {
           </figure>
           <figure>
             <figcaption>After</figcaption>
-            {after ? <img className="checker" src={after} alt="Background removed" /> : <div className="bg-wait checker" />}
+            {after ? <img className={fill === "transparent" ? "checker" : ""} src={after} alt="Background removed" /> : <div className="bg-wait checker" />}
           </figure>
         </div>
       )}
 
       {after && (
-        <a className="btn primary bg-download" href={after} download={`${name}-no-bg.png`}>
-          Download PNG
-        </a>
+        <div className="json-bar">
+          <a className="btn primary" href={after} download={`${name}-no-bg.png`}>Download PNG</a>
+          <button
+            className="btn"
+            onClick={async () => {
+              if (afterBlob.current && (await copyImageBlob(afterBlob.current))) {
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1500);
+              }
+            }}
+          >
+            {copied ? "Copied ✓" : "Copy PNG"}
+          </button>
+          <button className="btn" onClick={() => afterBlob.current && sendImageToTool(afterBlob.current, `${name}-no-bg.png`, "crop")}>
+            Resize & crop →
+          </button>
+          <button className="btn" onClick={() => afterBlob.current && sendImageToTool(afterBlob.current, `${name}-no-bg.png`, "image")}>
+            Compress →
+          </button>
+        </div>
       )}
     </div>
   );

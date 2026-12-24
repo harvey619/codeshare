@@ -23,10 +23,24 @@ function saveList(key: string, list: string[]) {
 export default function ToolsPage() {
   const slug = location.pathname.split("/")[2] ?? "";
   const tool = TOOLS.find((t) => t.slug === slug);
+  const [jumpOpen, setJumpOpen] = useState(false);
 
   useEffect(() => {
     document.title = tool ? `${tool.name} · harveys` : "Tools · harveys";
     if (tool) saveList(RECENT, [tool.slug, ...loadList(RECENT).filter((s) => s !== tool.slug)].slice(0, 4));
+  }, [tool]);
+
+  // Cmd/Ctrl+K anywhere inside /tools opens quick-jump (or focuses search on the index).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (tool) setJumpOpen((v) => !v);
+        else document.querySelector<HTMLInputElement>(".tools-search")?.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
   }, [tool]);
 
   if (tool) {
@@ -35,14 +49,64 @@ export default function ToolsPage() {
         <div className="tool-top">
           <a className="back" href="/tools">← All tools</a>
           <h1><span aria-hidden="true">{tool.icon}</span> {tool.name}</h1>
+          <button className="btn small tool-jump-btn" onClick={() => setJumpOpen(true)} title="Jump to another tool (Ctrl/Cmd + K)">
+            Jump… <kbd>⌘K</kbd>
+          </button>
         </div>
         <Suspense fallback={<p className="tools-loading">Loading…</p>}>
           <tool.Component />
         </Suspense>
+        {jumpOpen && <QuickJump current={tool.slug} onClose={() => setJumpOpen(false)} />}
       </main>
     );
   }
   return <Index unknown={slug} />;
+}
+
+function QuickJump({ current, onClose }: { current: string; onClose: () => void }) {
+  const [q, setQ] = useState("");
+  const shown = useMemo(() => {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    return TOOLS.filter((t) => {
+      const hay = `${t.name} ${t.blurb} ${t.keywords} ${t.category}`.toLowerCase();
+      return words.every((w) => hay.includes(w));
+    });
+  }, [q]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div className="backdrop" onClick={onClose}>
+      <div className="dialog jump-dialog" role="dialog" aria-label="Jump to tool" onClick={(e) => e.stopPropagation()}>
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Jump to a tool… (Enter to open)"
+          aria-label="Filter tools"
+          autoFocus
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && shown.length > 0) location.href = `/tools/${shown[0].slug}`;
+          }}
+        />
+        <ul className="jump-list">
+          {shown.map((t) => (
+            <li key={t.slug}>
+              <a className={`jump-item${t.slug === current ? " active" : ""}`} href={`/tools/${t.slug}`}>
+                <span aria-hidden="true">{t.icon}</span>
+                <strong>{t.name}</strong>
+                <span className="side-note">{t.category}</span>
+              </a>
+            </li>
+          ))}
+          {shown.length === 0 && <li className="side-note">No matching tools.</li>}
+        </ul>
+      </div>
+    </div>
+  );
 }
 
 function Index({ unknown }: { unknown: string }) {
@@ -54,6 +118,14 @@ function Index({ unknown }: { unknown: string }) {
 
   useEffect(() => {
     if (window.matchMedia?.("(pointer: fine)").matches) searchRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "/" && document.activeElement?.tagName !== "INPUT" && document.activeElement?.tagName !== "TEXTAREA") {
+        e.preventDefault();
+        searchRef.current?.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
   }, []);
 
   const shown = useMemo(() => {

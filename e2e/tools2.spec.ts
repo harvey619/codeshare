@@ -21,7 +21,7 @@ async function png(page: Page, w: number, h: number, colour = "#7c5cff") {
 
 test("tools index: search, categories and favourites", async ({ page }) => {
   await page.goto("/tools");
-  await expect(page.locator(".tool-card")).toHaveCount(16);
+  await expect(page.locator(".tool-card")).toHaveCount(19);
   await page.getByLabel("Search tools").fill("pdf");
   await expect(page.locator(".tool-card strong")).toHaveText(["Markdown to PDF", "PDF tools"]);
   await page.getByLabel("Search tools").fill("");
@@ -208,4 +208,50 @@ test("whiteboard loads, draws and remembers the drawing", async ({ page }) => {
   await page.reload();
   await expect(page.locator(".board canvas.interactive")).toBeVisible({ timeout: 30_000 });
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("tools.whiteboard")!).elements[0].type)).toBe("rectangle");
+});
+
+test("new tools: binary lab, CSV converter and CSS layout playground", async ({ page }) => {
+  // Binary & number bases
+  await page.goto("/tools/binary");
+  await page.getByLabel("Hex").fill("FF");
+  await expect(page.getByLabel("Decimal")).toHaveValue("255");
+  await expect(page.getByLabel("Binary")).toHaveValue("11111111");
+
+  // CSV & table converter
+  await page.goto("/tools/csv");
+  await page.getByLabel("Filter rows").fill("Python");
+  await expect(page.locator(".grid-table tbody tr")).toHaveCount(2);
+
+  // Flexbox & Grid playground
+  await page.goto("/tools/css-layout");
+  await page.getByRole("button", { name: "CSS Grid" }).click();
+  await expect(page.getByLabel("Generated CSS")).toContainText("display: grid;");
+
+  // Quick-jump palette works with Ctrl/Cmd+K
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(page.getByRole("dialog", { name: "Jump to tool" })).toBeVisible();
+  await page.keyboard.press("Escape");
+});
+
+test("tool upgrades: regex replace, JSON tree, diff split, QR wifi and stopwatch", async ({ page }) => {
+  await page.goto("/tools/regex");
+  await page.getByRole("button", { name: "Replace" }).click();
+  await expect(page.getByLabel("Replaced output")).toHaveValue(/ana \[at\] school/);
+
+  await page.goto("/tools/json");
+  await page.getByRole("button", { name: "Tree" }).click();
+  await expect(page.getByLabel("JSON tree")).toContainText("harveys");
+
+  await page.goto("/tools/diff");
+  await page.getByRole("button", { name: "Split" }).click();
+  await expect(page.locator(".diff-split-row").first()).toBeVisible();
+
+  await page.goto("/tools/qr");
+  await page.getByRole("button", { name: "Wi-Fi network" }).click();
+  await page.getByLabel("Network name (SSID)").fill("ClassWiFi");
+  await expect(page.locator(".qr-preview img")).toBeVisible();
+
+  await page.goto("/tools/picker");
+  await page.getByRole("button", { name: "Stopwatch" }).click();
+  await expect(page.locator(".timer")).toHaveText("0:00");
 });

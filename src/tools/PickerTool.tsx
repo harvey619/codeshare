@@ -48,15 +48,27 @@ export default function PickerTool() {
   const [left, setLeft] = useState<number | null>(null);
   const [shuffling, setShuffling] = useState(false);
 
+  const [clockMode, setClockMode] = useState<"countdown" | "stopwatch">("countdown");
+  const [muted, setMuted] = useState(false);
+  const mutedRef = useRef(muted);
+  useEffect(() => {
+    mutedRef.current = muted;
+  }, [muted]);
+
+  // Countdown state
   const [duration, setDuration] = useState(3 * 60_000);
   const [remaining, setRemaining] = useState(3 * 60_000);
-  const [endsAt, setEndsAt] = useState<number | null>(null); // set while running
+  const [endsAt, setEndsAt] = useState<number | null>(null);
   const [finished, setFinished] = useState(false);
+
+  // Stopwatch state
+  const [elapsed, setElapsed] = useState(0);
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+
   const stage = useRef<HTMLDivElement>(null);
 
   useEffect(() => save(NAMES_KEY, text), [text]);
 
-  // Tick from the end time, so a throttled background tab stays accurate.
   useEffect(() => {
     if (endsAt === null) return;
     const id = setInterval(() => {
@@ -65,11 +77,17 @@ export default function PickerTool() {
       if (ms <= 0) {
         setEndsAt(null);
         setFinished(true);
-        beep();
+        if (!mutedRef.current) beep();
       }
     }, 200);
     return () => clearInterval(id);
   }, [endsAt]);
+
+  useEffect(() => {
+    if (startedAt === null) return;
+    const id = setInterval(() => setElapsed(Date.now() - startedAt), 200);
+    return () => clearInterval(id);
+  }, [startedAt]);
 
   function pick() {
     const result = pickNext(names, picked);
@@ -81,7 +99,6 @@ export default function PickerTool() {
       setShuffling(false);
     };
     if (reducedMotion() || names.length < 2) return land();
-    // A short shuffle through names before landing, for suspense.
     setShuffling(true);
     let n = 0;
     const id = setInterval(() => {
@@ -101,9 +118,25 @@ export default function PickerTool() {
     setFinished(false);
   }
 
+  function addOneMinute() {
+    setFinished(false);
+    setDuration((d) => d + 60_000);
+    setRemaining((r) => r + 60_000);
+    if (endsAt !== null) setEndsAt((t) => (t ?? Date.now()) + 60_000);
+  }
+
   function startPause() {
+    if (clockMode === "stopwatch") {
+      if (startedAt !== null) {
+        setElapsed(Date.now() - startedAt);
+        setStartedAt(null);
+      } else {
+        setStartedAt(Date.now() - elapsed);
+      }
+      return;
+    }
     if (endsAt !== null) {
-      setEndsAt(null); // pause: `remaining` already holds the time left
+      setEndsAt(null);
     } else {
       const from = remaining > 0 ? remaining : duration;
       setRemaining(from);
@@ -112,7 +145,17 @@ export default function PickerTool() {
     }
   }
 
-  const running = endsAt !== null;
+  function resetClock() {
+    if (clockMode === "stopwatch") {
+      setStartedAt(null);
+      setElapsed(0);
+    } else {
+      setMinutes(duration / 60_000);
+    }
+  }
+
+  const running = clockMode === "countdown" ? endsAt !== null : startedAt !== null;
+  const shownTime = clockMode === "countdown" ? formatTime(remaining) : formatTime(elapsed);
 
   return (
     <div className="picker">
@@ -160,35 +203,74 @@ export default function PickerTool() {
           )}
         </section>
 
-        <section className={`picker-card${finished ? " timer-done" : ""}`}>
-          <div className="timer" role="timer" aria-live="off">{formatTime(remaining)}</div>
+        <section className={`picker-card${clockMode === "countdown" && finished ? " timer-done" : ""}`}>
           <div className="picker-row">
-            {PRESETS.map((m) => (
-              <button key={m} className="btn small" onClick={() => setMinutes(m)}>
-                {m} min
+            <div className="seg" role="group" aria-label="Timer mode">
+              <button
+                className={clockMode === "countdown" ? "active" : ""}
+                aria-pressed={clockMode === "countdown"}
+                onClick={() => setClockMode("countdown")}
+              >
+                Countdown
               </button>
-            ))}
-            <label className="timer-custom">
-              <input
-                type="number"
-                min={0.1}
-                max={180}
-                step={0.5}
-                aria-label="Minutes"
-                value={Math.round((duration / 60_000) * 10) / 10}
-                onChange={(e) => e.target.value && setMinutes(Number(e.target.value))}
-              />
-              min
-            </label>
+              <button
+                className={clockMode === "stopwatch" ? "active" : ""}
+                aria-pressed={clockMode === "stopwatch"}
+                onClick={() => setClockMode("stopwatch")}
+              >
+                Stopwatch
+              </button>
+            </div>
+            {clockMode === "countdown" && (
+              <button
+                className="btn small"
+                aria-pressed={muted}
+                onClick={() => setMuted((m) => !m)}
+                title={muted ? "Unmute alarm sound" : "Mute alarm sound"}
+              >
+                {muted ? "🔇 Muted" : "🔊 Sound"}
+              </button>
+            )}
           </div>
+          <div className="timer" role="timer" aria-live="off">{shownTime}</div>
+          {clockMode === "countdown" && (
+            <div className="picker-row">
+              {PRESETS.map((m) => (
+                <button key={m} className="btn small" onClick={() => setMinutes(m)}>
+                  {m} min
+                </button>
+              ))}
+              <button className="btn small" onClick={addOneMinute} title="Add 1 minute">+1 min</button>
+              <label className="timer-custom">
+                <input
+                  type="number"
+                  min={0.1}
+                  max={180}
+                  step={0.5}
+                  aria-label="Minutes"
+                  value={Math.round((duration / 60_000) * 10) / 10}
+                  onChange={(e) => e.target.value && setMinutes(Number(e.target.value))}
+                />
+                min
+              </label>
+            </div>
+          )}
           <div className="picker-row">
             <button className="btn primary big" onClick={startPause}>
-              {running ? "Pause" : remaining > 0 && remaining < duration ? "Resume" : "Start"}
+              {running
+                ? "Pause"
+                : clockMode === "countdown"
+                  ? remaining > 0 && remaining < duration
+                    ? "Resume"
+                    : "Start"
+                  : elapsed > 0
+                    ? "Resume"
+                    : "Start"}
             </button>
-            <button className="btn" onClick={() => setMinutes(duration / 60_000)}>Reset</button>
+            <button className="btn" onClick={resetClock}>Reset</button>
             <button className="btn" onClick={() => stage.current?.requestFullscreen?.()}>Fullscreen</button>
           </div>
-          {finished && <p className="timer-note">Time's up!</p>}
+          {clockMode === "countdown" && finished && <p className="timer-note">Time's up!</p>}
         </section>
       </div>
     </div>

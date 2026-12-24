@@ -45,10 +45,13 @@ export default function Sidebar({ base, readOnly, images, files, error, busy, on
   }
 
   return (
-    <aside className={`sidebar${empty && !busy && !error ? " empty" : ""}`}>
+    <aside
+      className={`sidebar${empty && !busy && !error ? " empty" : ""}`}
+      onDragOver={(e) => !readOnly && e.preventDefault()}
+    >
       {!readOnly && (
-        <button className="btn small" onClick={() => input.current?.click()} disabled={!!busy}>
-          + Add files
+        <button className="btn small side-drop" onClick={() => input.current?.click()} disabled={!!busy}>
+          + Add files (or drop)
         </button>
       )}
       <input

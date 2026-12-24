@@ -30,6 +30,7 @@ import { collectRoomFiles, useRunPanel } from "./room/useRunPanel";
 import { useExplain } from "./room/useExplain";
 import { formatLineHash, parseLineHash } from "./room/lineLink";
 import { buildZip } from "./room/zip";
+import { takeRoomSeed } from "./tools/handoff";
 
 const LANG_EXT: Record<Language, () => Extension> = {
   Markdown: () => markdown(),
@@ -115,6 +116,7 @@ export default function Editor({ room, viewToken, dark }: Props) {
   const [files, setFiles] = useState<FileMeta[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploading, setUploading] = useState<string | null>(null);
+  const [draggingFiles, setDraggingFiles] = useState(false);
   const uploadRef = useRef<(list: File[]) => void>(() => {});
 
   const [zoom, setZoom] = useState(loadZoom);
@@ -258,7 +260,18 @@ export default function Editor({ room, viewToken, dark }: Props) {
 
     provider.on("synced", () => {
       syncMeta();
-      if (!readOnly && !lockedRef.current && ytabs.length === 0) ytabs.push([{ id: MAIN_ID, name: firstName() }]);
+      const seed = room ? takeRoomSeed(room) : null;
+      if (!readOnly && !lockedRef.current && ytabs.length === 0) {
+        if (seed) {
+          doc.transact(() => {
+            ytabs.push([{ id: MAIN_ID, name: seed.fileName }]);
+            const text = doc.getText(textKey(MAIN_ID));
+            if (text.length === 0 && seed.code) text.insert(0, seed.code);
+          });
+        } else {
+          ytabs.push([{ id: MAIN_ID, name: firstName() }]);
+        }
+      }
       jumpToHash();
     });
 
@@ -347,16 +360,36 @@ export default function Editor({ room, viewToken, dark }: Props) {
       e.stopPropagation();
       upload(list);
     };
+    let dragDepth = 0;
+    const hasFiles = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes("Files");
+    const onDragEnter = (e: DragEvent) => {
+      if (readOnly || lockedRef.current || !hasFiles(e)) return;
+      e.preventDefault();
+      if (++dragDepth === 1) setDraggingFiles(true);
+    };
+    const onDragLeave = (e: DragEvent) => {
+      if (readOnly || lockedRef.current || !hasFiles(e)) return;
+      if (--dragDepth <= 0) {
+        dragDepth = 0;
+        setDraggingFiles(false);
+      }
+    };
     const onDrop = (e: DragEvent) => {
+      dragDepth = 0;
+      setDraggingFiles(false);
       const list = [...(e.dataTransfer?.files ?? [])];
       if (list.length === 0 || readOnly || lockedRef.current) return;
       e.preventDefault();
       e.stopPropagation();
       upload(list);
     };
-    const onDragOver = (e: DragEvent) => e.preventDefault();
+    const onDragOver = (e: DragEvent) => {
+      if (hasFiles(e)) e.preventDefault();
+    };
 
     document.addEventListener("paste", onPaste, true);
+    document.addEventListener("dragenter", onDragEnter, true);
+    document.addEventListener("dragleave", onDragLeave, true);
     document.addEventListener("drop", onDrop, true);
     document.addEventListener("dragover", onDragOver);
 
@@ -371,6 +404,8 @@ export default function Editor({ room, viewToken, dark }: Props) {
       yimages.unobserve(updateImages);
       yfiles.unobserve(updateFiles);
       document.removeEventListener("paste", onPaste, true);
+      document.removeEventListener("dragenter", onDragEnter, true);
+      document.removeEventListener("dragleave", onDragLeave, true);
       document.removeEventListener("drop", onDrop, true);
       document.removeEventListener("dragover", onDragOver);
       awareness.off("change", onAwareness);
@@ -572,7 +607,12 @@ export default function Editor({ room, viewToken, dark }: Props) {
         onRename={rename}
         onFollow={follow}
       />
-      <div className="workspace">
+      <div className={`workspace${draggingFiles ? " dragging" : ""}`}>
+        {draggingFiles && (
+          <div className="drop-overlay" aria-hidden="true">
+            <span>Drop images or files to share with this room</span>
+          </div>
+        )}
         <div className="main">
           <Tabs
             tabs={shownTabs}

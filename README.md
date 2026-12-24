@@ -45,15 +45,15 @@ Protected by `ADMIN_TOKEN`: `npx wrangler secret put ADMIN_TOKEN`. View-only lin
 
 ## Tools
 
-[harveycodes.com/tools](https://harveycodes.com/tools) has 16 small tools with search, categories and favourites (remembered in the browser, no accounts). Every tool runs entirely in the browser and is its own lazy-loaded chunk, so code rooms never download them.
+[harveycodes.com/tools](https://harveycodes.com/tools) has 19 small tools with search (`/` or `⌘K`), categories and favourites (remembered in the browser, no accounts). Every tool runs entirely in the browser and is its own lazy-loaded chunk, so code rooms never download them.
 
 | Group | Tools |
 |---|---|
-| Teach | Whiteboard ([Excalidraw](https://github.com/excalidraw/excalidraw), MIT), Python playground (Pyodide), class picker & timer, QR code |
-| Code | JSON formatter, diff checker, regex tester, encode & decode (Base64 / URL / HTML / JWT), IDs, passwords & hashes, timestamp converter, Markdown to PDF |
-| Image | Compressor & converter (PNG / JPEG / WebP), resize & crop, background remover ([BiRefNet_lite](https://github.com/ZhengPeng7/BiRefNet), MIT, [512×512 export](https://huggingface.co/studioludens/birefnet-lite-512)) |
-| Colour | Picker, HEX/RGB/HSL, palette, WCAG contrast checker |
-| Files | PDF merge, extract pages, images to PDF ([pdf-lib](https://github.com/Hopding/pdf-lib), MIT) |
+| Teach | Whiteboard ([Excalidraw](https://github.com/excalidraw/excalidraw), MIT — PNG/SVG/fullscreen), Python playground (Pyodide — turtle PNG export, zoom, open in room), class picker & timer/stopwatch, QR code (links & Wi-Fi, fullscreen) |
+| Code | JSON formatter & tree, diff checker (unified/split), regex tester & replace, encode & decode (Base64 / URL / HTML / Hex / Binary / JWT), IDs, passwords/passphrases & file checksums, timestamp & world clock, Markdown to PDF, Binary & number bases, Flexbox & Grid playground |
+| Image | Compressor & converter (`.zip` export & target KB), resize & crop (rotate/flip, 4-corner handles), background remover ([BiRefNet_lite](https://github.com/ZhengPeng7/BiRefNet), MIT, [512×512 export](https://huggingface.co/studioludens/birefnet-lite-512) — solid/blur fills & tool handoff) |
+| Colour | Picker, HEX/RGB/HSL, palette from image, CSS vars, WCAG contrast checker with auto-fix |
+| Files | PDF merge, extract/delete, rotate, split to `.zip`, images to PDF ([pdf-lib](https://github.com/Hopding/pdf-lib), MIT); CSV & table converter |
 
 ## Run locally
 

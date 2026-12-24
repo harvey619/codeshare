@@ -19,6 +19,27 @@ export function canvasBlob(canvas: HTMLCanvasElement | OffscreenCanvas, type: st
   );
 }
 
+export async function copyImageBlob(blob: Blob): Promise<boolean> {
+  try {
+    if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") return false;
+    const png = blob.type === "image/png" ? blob : await blobToPng(blob);
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function blobToPng(blob: Blob): Promise<Blob> {
+  const bitmap = await createImageBitmap(blob);
+  const canvas = document.createElement("canvas");
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  return canvasBlob(canvas, "image/png");
+}
+
 /** Remembers a text value in this browser. */
 export function useStored(key: string, initial: string) {
   const [value, setValue] = useState(() => {

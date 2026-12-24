@@ -52,6 +52,12 @@ export const TOOLS: Tool[] = [
   { slug: "markdown", name: "Markdown to PDF", category: "Code", icon: "📝",
     blurb: "Write Markdown, see it formatted live, and save it as a PDF.",
     keywords: "md preview document doc pdf print notes export", Component: lazy(() => import("./MarkdownTool")) },
+  { slug: "binary", name: "Binary & number bases", category: "Code", icon: "🔢",
+    blurb: "Convert Binary, Octal, Decimal and Hex, flip bits, and inspect UTF-8 bytes.",
+    keywords: "binary hex octal decimal bits twos complement bitwise ascii utf8", Component: lazy(() => import("./BinaryTool")) },
+  { slug: "css-layout", name: "Flexbox & Grid playground", category: "Code", icon: "📐",
+    blurb: "Try CSS Flexbox and Grid layouts visually and copy the ready-to-use CSS.",
+    keywords: "css flexbox grid layout align justify columns responsive", Component: lazy(() => import("./CssLayoutTool")) },
 
   { slug: "image", name: "Image compressor & converter", category: "Image", icon: "🗜️",
     blurb: "Shrink images or convert between PNG, JPEG and WebP. Several at once.",
@@ -68,6 +74,9 @@ export const TOOLS: Tool[] = [
     keywords: "color hex rgb hsl eyedropper contrast wcag palette shades", Component: lazy(() => import("./ColourTool")) },
 
   { slug: "pdf", name: "PDF tools", category: "Files", icon: "📄",
-    blurb: "Merge PDFs, pull out pages, or turn images into one PDF.",
-    keywords: "merge split combine extract pages images to pdf join", Component: lazy(() => import("./PdfTool")) },
+    blurb: "Merge, extract, rotate, split PDFs to .zip, or turn images into one PDF.",
+    keywords: "merge split combine extract rotate pages images to pdf join", Component: lazy(() => import("./PdfTool")) },
+  { slug: "csv", name: "CSV & table converter", category: "Files", icon: "📊",
+    blurb: "Drop or paste CSV/TSV, sort and filter the table, and export to JSON or Markdown.",
+    keywords: "csv tsv table spreadsheet sort filter json markdown convert", Component: lazy(() => import("./CsvTool")) },
 ];

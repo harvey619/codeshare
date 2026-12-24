@@ -108,6 +108,19 @@ export class TurtleView {
     this.resize(800, 600);
   }
 
+  /** Export the combined turtle canvas (drawing + turtles) as a PNG Blob. */
+  toPngBlob(): Promise<Blob> {
+    const out = document.createElement("canvas");
+    out.width = this.layer.width;
+    out.height = this.layer.height;
+    const ctx = out.getContext("2d")!;
+    ctx.drawImage(this.layer, 0, 0);
+    ctx.drawImage(this.top, 0, 0);
+    return new Promise((resolve, reject) =>
+      out.toBlob((b) => (b ? resolve(b) : reject(new Error("Couldn't save drawing"))), "image/png"),
+    );
+  }
+
   /** Whether the program has key, click or timer handlers. */
   setListening(on: boolean) {
     this.listening = on;
