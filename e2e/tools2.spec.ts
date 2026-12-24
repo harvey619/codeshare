@@ -281,3 +281,74 @@ test("web playground: live preview, device frames, console, templates and open i
   await expect(page.getByRole("tab", { name: "style.css" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "script.js" })).toBeVisible();
 });
+
+test("editor theme selector switches themes and persists across web and python playgrounds", async ({ page }) => {
+  await page.goto("/tools/web");
+  const select = page.getByLabel("Editor theme");
+  await expect(select).toHaveValue("auto");
+
+  // Switch to Dracula (#282a36 -> rgb(40, 42, 54)).
+  await select.selectOption("dracula");
+  await expect
+    .poll(() => page.locator(".web-editor .cm-editor").evaluate((el) => getComputedStyle(el).backgroundColor))
+    .toBe("rgb(40, 42, 54)");
+
+  // Persists across reload and into Python playground.
+  await page.reload();
+  await expect(page.getByLabel("Editor theme")).toHaveValue("dracula");
+  await page.goto("/tools/python");
+  await expect(page.getByLabel("Editor theme")).toHaveValue("dracula");
+  await expect
+    .poll(() => page.locator(".py-editor .cm-editor").evaluate((el) => getComputedStyle(el).backgroundColor))
+    .toBe("rgb(40, 42, 54)");
+
+  // Switch to GitHub Light (#ffffff -> rgb(255, 255, 255)).
+  await page.getByLabel("Editor theme").selectOption("github-light");
+  await expect
+    .poll(() => page.locator(".py-editor .cm-editor").evaluate((el) => getComputedStyle(el).backgroundColor))
+    .toBe("rgb(255, 255, 255)");
+});
+
+test("web playground cloud save & load with username and PIN across devices", async ({ browser }) => {
+  const user = `web${Date.now().toString(36).slice(-6)}`;
+  const ctxA = await browser.newContext();
+  const pageA = await ctxA.newPage();
+  await pageA.goto("/tools/web");
+
+  // Edit index.html to a unique marker.
+  await pageA.locator(".web-editor .cm-content").click();
+  await pageA.keyboard.press("ControlOrMeta+a");
+  await pageA.keyboard.insertText(`<h1>Cloud Web ${user}</h1>`);
+  await expect(pageA.frameLocator('iframe[title="Web preview"]').locator("h1")).toHaveText(`Cloud Web ${user}`);
+
+  // Sign in & save under username + PIN.
+  await pageA.getByRole("button", { name: /Sign in \/ Save/ }).click();
+  const dlgA = pageA.getByRole("dialog", { name: "Save or load your Web project" });
+  await dlgA.getByLabel("Username").fill(user);
+  await dlgA.getByLabel("PIN (4–8 digits)").fill("2468");
+  await dlgA.getByRole("button", { name: "Open & sync" }).click();
+  await expect(dlgA).toBeHidden();
+  await expect(pageA.getByRole("button", { name: `Save (${user})` })).toBeVisible();
+
+  // Open a fresh browser context (another computer).
+  const ctxB = await browser.newContext();
+  const pageB = await ctxB.newPage();
+  await pageB.goto("/tools/web");
+  await pageB.getByRole("button", { name: /Sign in \/ Save/ }).click();
+  const dlgB = pageB.getByRole("dialog", { name: "Save or load your Web project" });
+
+  // Wrong PIN is rejected.
+  await dlgB.getByLabel("Username").fill(user);
+  await dlgB.getByLabel("PIN (4–8 digits)").fill("9999");
+  await dlgB.getByRole("button", { name: "Open & sync" }).click();
+  await expect(dlgB.getByRole("alert")).toContainText("Wrong PIN");
+
+  // Right PIN loads the saved Web project and renders it in the live preview.
+  await dlgB.getByLabel("PIN (4–8 digits)").fill("2468");
+  await dlgB.getByRole("button", { name: "Open & sync" }).click();
+  await expect(dlgB).toBeHidden();
+  await expect(pageB.frameLocator('iframe[title="Web preview"]').locator("h1")).toHaveText(`Cloud Web ${user}`);
+
+  await ctxA.close();
+  await ctxB.close();
+});

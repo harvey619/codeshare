@@ -14,6 +14,16 @@ async function isAdmin(request: Request, env: Env) {
   return crypto.subtle.timingSafeEqual(await sha256(given), await sha256(env.ADMIN_TOKEN));
 }
 
+function parseWorkspaceKey(segment: string): string | null {
+  let raw = "";
+  try { raw = decodeURIComponent(segment); } catch { return null; }
+  if (raw.startsWith("web:")) {
+    const u = normalizeUsername(raw.slice(4));
+    return u ? `web:${u}` : null;
+  }
+  return normalizeUsername(raw);
+}
+
 /** The admin page's API: list rooms with totals, end/delete rooms, and manage short links. */
 export async function handleAdmin(request: Request, env: Env, path: string) {
   if (!env.ADMIN_TOKEN) return json({ error: "Admin isn't set up: add the ADMIN_TOKEN secret" }, 503);
@@ -34,32 +44,32 @@ export async function handleAdmin(request: Request, env: Env, path: string) {
 
   const wsInspect = path.match(/^\/api\/admin\/workspaces\/([^/]+)$/);
   if (wsInspect && request.method === "GET") {
-    const user = normalizeUsername(decodeURIComponent(wsInspect[1]));
-    if (!user) return json({ error: "bad username" }, 400);
-    const stub = env.Workspace.getByName(user);
+    const key = parseWorkspaceKey(wsInspect[1]);
+    if (!key) return json({ error: "bad username" }, 400);
+    const stub = env.Workspace.getByName(key);
     const url = new URL(request.url);
     url.pathname = "/internal/admin/inspect";
-    return stub.fetch(new Request(url, { method: "GET", headers: { "x-codeshare-admin": env.ADMIN_TOKEN, "x-codeshare-user": user } }));
+    return stub.fetch(new Request(url, { method: "GET", headers: { "x-codeshare-admin": env.ADMIN_TOKEN, "x-codeshare-user": key } }));
   }
 
   const wsReset = path.match(/^\/api\/admin\/workspaces\/([^/]+)\/reset-pin$/);
   if (wsReset && request.method === "POST") {
-    const user = normalizeUsername(decodeURIComponent(wsReset[1]));
-    if (!user) return json({ error: "bad username" }, 400);
-    const stub = env.Workspace.getByName(user);
+    const key = parseWorkspaceKey(wsReset[1]);
+    if (!key) return json({ error: "bad username" }, 400);
+    const stub = env.Workspace.getByName(key);
     const url = new URL(request.url);
     url.pathname = "/internal/admin/reset-pin";
-    return stub.fetch(new Request(url, { method: "POST", headers: { "x-codeshare-admin": env.ADMIN_TOKEN, "x-codeshare-user": user } }));
+    return stub.fetch(new Request(url, { method: "POST", headers: { "x-codeshare-admin": env.ADMIN_TOKEN, "x-codeshare-user": key } }));
   }
 
   const wsDelete = path.match(/^\/api\/admin\/workspaces\/([^/]+)$/);
   if (wsDelete && request.method === "DELETE") {
-    const user = normalizeUsername(decodeURIComponent(wsDelete[1]));
-    if (!user) return json({ error: "bad username" }, 400);
-    const stub = env.Workspace.getByName(user);
+    const key = parseWorkspaceKey(wsDelete[1]);
+    if (!key) return json({ error: "bad username" }, 400);
+    const stub = env.Workspace.getByName(key);
     const url = new URL(request.url);
     url.pathname = "/internal/admin/delete";
-    return stub.fetch(new Request(url, { method: "POST", headers: { "x-codeshare-admin": env.ADMIN_TOKEN, "x-codeshare-user": user } }));
+    return stub.fetch(new Request(url, { method: "POST", headers: { "x-codeshare-admin": env.ADMIN_TOKEN, "x-codeshare-user": key } }));
   }
 
   // Delete every room that has nothing in it. Each room checks its own content before wiping.

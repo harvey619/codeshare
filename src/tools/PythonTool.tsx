@@ -4,7 +4,7 @@ import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { indentWithTab } from "@codemirror/commands";
 import { python } from "@codemirror/lang-python";
-import { oneDark } from "@codemirror/theme-one-dark";
+import { EDITOR_THEMES, editorThemeExtension, isValidEditorTheme, type EditorThemeId } from "./editorThemes";
 import { Runner, type OutLine, type RunEvent } from "../run/runner";
 import { downloadBlob, useStored } from "./util";
 import { openCodeInRoom, takeHandoffPythonProject } from "./handoff";
@@ -61,6 +61,10 @@ export default function PythonTool() {
   const [cheat, setCheat] = useStored("tools.python.cheat", "");
   const [zoomSaved, setZoomSaved] = useStored("tools.python.zoom", "15");
   const zoom = Math.max(12, Math.min(36, Number(zoomSaved) || 15));
+  const [themeSaved, setThemeSaved] = useStored("tools.editorTheme", "auto");
+  const editorTheme: EditorThemeId = isValidEditorTheme(themeSaved) ? themeSaved : "auto";
+  const editorThemeRef = useRef<EditorThemeId>(editorTheme);
+  useEffect(() => { editorThemeRef.current = editorTheme; }, [editorTheme]);
   const [dragging, setDragging] = useState(false);
 
   // Student cloud save slot (username + PIN, kept in memory/sessionStorage only).
@@ -169,7 +173,7 @@ export default function PythonTool() {
           keymap.of([indentWithTab]),
           langComp.current.of(activeRef.current.endsWith(".py") ? python() : []),
           EditorView.contentAttributes.of({ "aria-label": "Python code editor" }),
-          themeComp.current.of(isDark() ? oneDark : []),
+          themeComp.current.of(editorThemeExtension(editorThemeRef.current, isDark())),
           EditorView.updateListener.of((u) => {
             if (!u.docChanged) return;
             const text = u.state.doc.toString();
@@ -181,7 +185,7 @@ export default function PythonTool() {
     });
     view.current = editor;
     const observer = new MutationObserver(() => {
-      editor.dispatch({ effects: themeComp.current.reconfigure(isDark() ? oneDark : []) });
+      editor.dispatch({ effects: themeComp.current.reconfigure(editorThemeExtension(editorThemeRef.current, isDark())) });
     });
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     return () => {
@@ -195,6 +199,11 @@ export default function PythonTool() {
   useEffect(() => {
     view.current?.requestMeasure();
   }, [zoom]);
+
+  useEffect(() => {
+    const siteDark = document.documentElement.dataset.theme !== "light";
+    view.current?.dispatch({ effects: themeComp.current.reconfigure(editorThemeExtension(editorTheme, siteDark)) });
+  }, [editorTheme]);
 
   const onEvent = useCallback(
     (e: RunEvent) => {
@@ -416,6 +425,16 @@ export default function PythonTool() {
           <button className="btn small" onClick={() => setZoomSaved(String(Math.max(12, zoom - 2)))} disabled={zoom <= 12} aria-label="Smaller text" title="Smaller text">A−</button>
           <button className="btn small" onClick={() => setZoomSaved(String(Math.min(36, zoom + 2)))} disabled={zoom >= 36} aria-label="Bigger text" title="Bigger text">A+</button>
         </span>
+        <select
+          value={editorTheme}
+          onChange={(e) => setThemeSaved(e.target.value)}
+          aria-label="Editor theme"
+          title="Code editor theme"
+        >
+          {EDITOR_THEMES.map((t) => (
+            <option key={t.id} value={t.id}>{t.label}</option>
+          ))}
+        </select>
         <button className="btn" onClick={() => fileInput.current?.click()} title="Add .py, data, image or sound files">
           + Add files
         </button>

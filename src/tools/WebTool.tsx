@@ -6,13 +6,15 @@ import { indentWithTab } from "@codemirror/commands";
 import { html as htmlLang } from "@codemirror/lang-html";
 import { css as cssLang } from "@codemirror/lang-css";
 import { javascript } from "@codemirror/lang-javascript";
-import { oneDark } from "@codemirror/theme-one-dark";
 import { buildZip } from "../../shared/zip";
 import { CAPTURE } from "../run/buildHtml";
 import type { OutLine } from "../run/runner";
 import { downloadBlob, useStored } from "./util";
-import { openProjectInRoom } from "./handoff";
+import { openProjectInRoom, takeHandoffWebProject } from "./handoff";
 import { WEB_TEMPLATES } from "./webTemplates";
+import { EDITOR_THEMES, editorThemeExtension, isValidEditorTheme, type EditorThemeId } from "./editorThemes";
+import { saveWorkspaceCloud, type CloudSession, type PyTextFile } from "./pyProject";
+import PySyncDialog from "./PySyncDialog";
 
 type TabId = "html" | "css" | "js";
 type Viewport = "full" | "desktop" | "tablet" | "phone";
@@ -31,6 +33,7 @@ const VIEWPORTS: { id: Viewport; label: string; w: number | null; h: number | nu
 ];
 
 const STORE_KEY = "tools.web.project.v1";
+const WEB_CLOUD_KEY = "tools.web.cloudUser";
 
 type WebDoc = { html: string; css: string; js: string };
 type ConsoleRow = OutLine & { id: number; time: string };
@@ -96,6 +99,22 @@ export default function WebTool() {
   const split = Math.min(0.78, Math.max(0.22, Number(splitSaved) || 0.46));
   const [zoomSaved, setZoomSaved] = useStored("tools.web.zoom", "14");
   const zoom = Math.max(12, Math.min(28, Number(zoomSaved) || 14));
+  const [themeSaved, setThemeSaved] = useStored("tools.editorTheme", "auto");
+  const editorTheme: EditorThemeId = isValidEditorTheme(themeSaved) ? themeSaved : "auto";
+  const editorThemeRef = useRef<EditorThemeId>(editorTheme);
+  useEffect(() => { editorThemeRef.current = editorTheme; }, [editorTheme]);
+
+  const [cloud, setCloud] = useState<CloudSession | null>(() => {
+    try {
+      const raw = sessionStorage.getItem(WEB_CLOUD_KEY);
+      return raw ? (JSON.parse(raw) as CloudSession) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [syncOpen, setSyncOpen] = useState(false);
+  const [savingCloud, setSavingCloud] = useState(false);
+  const [cloudNote, setCloudNote] = useState<string | null>(null);
 
   const docRef = useRef(doc);
   const tabRef = useRef(tab);
@@ -176,7 +195,7 @@ export default function WebTool() {
           EditorView.lineWrapping,
           keymap.of([indentWithTab]),
           langComp.current.of(langFor(tabRef.current)),
-          themeComp.current.of(isDark() ? oneDark : []),
+          themeComp.current.of(editorThemeExtension(editorThemeRef.current, isDark())),
           EditorView.contentAttributes.of({ "aria-label": "Web playground code editor" }),
           EditorView.updateListener.of((u) => {
             if (!u.docChanged) return;
@@ -189,7 +208,7 @@ export default function WebTool() {
     });
     view.current = editor;
     const obs = new MutationObserver(() => {
-      editor.dispatch({ effects: themeComp.current.reconfigure(isDark() ? oneDark : []) });
+      editor.dispatch({ effects: themeComp.current.reconfigure(editorThemeExtension(editorThemeRef.current, isDark())) });
     });
     obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     return () => {
@@ -201,6 +220,30 @@ export default function WebTool() {
   useEffect(() => {
     view.current?.requestMeasure();
   }, [zoom]);
+
+  useEffect(() => {
+    const siteDark = document.documentElement.dataset.theme !== "light";
+    view.current?.dispatch({ effects: themeComp.current.reconfigure(editorThemeExtension(editorTheme, siteDark)) });
+  }, [editorTheme]);
+
+  // Accept handed-off Web project from /admin inspect.
+  useEffect(() => {
+    takeHandoffWebProject().then((proj) => {
+      if (!proj) return;
+      const next = { html: proj.html, css: proj.css, js: proj.js };
+      setDoc(next);
+      docRef.current = next;
+      const editor = view.current;
+      if (editor) {
+        editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: next[tabRef.current] } });
+      }
+      runPreview(next);
+      if (proj.label) {
+        setCloudNote(`Inspecting ${proj.label} (local copy)`);
+        setTimeout(() => setCloudNote(null), 5000);
+      }
+    });
+  }, [runPreview]);
 
   // Ctrl/Cmd + Enter triggers manual Run.
   useEffect(() => {
@@ -311,6 +354,30 @@ ${doc.html}
   const vp = VIEWPORTS.find((v) => v.id === viewport)!;
   const errorCount = logs.filter((l) => l.stream === "error").length;
 
+  const filesFor = (d: WebDoc): PyTextFile[] => [
+    { name: "index.html", content: d.html },
+    { name: "style.css", content: d.css },
+    { name: "script.js", content: d.js },
+  ];
+
+  async function saveCloudNow() {
+    if (!cloud) return setSyncOpen(true);
+    setSavingCloud(true);
+    setCloudNote(null);
+    try {
+      const updatedAt = await saveWorkspaceCloud(cloud, filesFor(docRef.current), [], "web");
+      const next = { ...cloud, savedAt: updatedAt };
+      setCloud(next);
+      try { sessionStorage.setItem(WEB_CLOUD_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+      setCloudNote("Saved to cloud ✓");
+      setTimeout(() => setCloudNote(null), 2500);
+    } catch (err) {
+      setCloudNote(err instanceof Error ? err.message : "Couldn't save");
+    } finally {
+      setSavingCloud(false);
+    }
+  }
+
   return (
     <div className="web-studio">
       <div className="web-bar">
@@ -356,6 +423,16 @@ ${doc.html}
             <button className="btn small" onClick={() => setZoomSaved(String(Math.max(12, zoom - 2)))} disabled={zoom <= 12} aria-label="Smaller text">A−</button>
             <button className="btn small" onClick={() => setZoomSaved(String(Math.min(28, zoom + 2)))} disabled={zoom >= 28} aria-label="Bigger text">A+</button>
           </span>
+          <select
+            value={editorTheme}
+            onChange={(e) => setThemeSaved(e.target.value)}
+            aria-label="Editor theme"
+            title="Code editor theme"
+          >
+            {EDITOR_THEMES.map((t) => (
+              <option key={t.id} value={t.id}>{t.label}</option>
+            ))}
+          </select>
           <button className="btn small" onClick={() => fileInput.current?.click()} title="Open .html, .css or .js files">Open</button>
           <input ref={fileInput} type="file" multiple accept=".html,.htm,.css,.js,.mjs" hidden onChange={(e) => { loadDroppedFiles([...(e.target.files ?? [])]); e.target.value = ""; }} />
           <button className="btn small" onClick={() => downloadBlob(new Blob([assembleDocument(doc, false)], { type: "text/html" }), "index.html")}>
@@ -363,7 +440,7 @@ ${doc.html}
           </button>
           <button className="btn small" onClick={saveZip}>Save .zip</button>
           <button
-            className="btn small primary"
+            className="btn small"
             onClick={() => openProjectInRoom([
               { name: "index.html", content: doc.html },
               { name: "style.css", content: doc.css },
@@ -373,6 +450,21 @@ ${doc.html}
           >
             Open in room →
           </button>
+          {cloud ? (
+            <>
+              <button className="btn small primary" disabled={savingCloud} onClick={saveCloudNow}>
+                {savingCloud ? "Saving…" : `Save (${cloud.username})`}
+              </button>
+              <button className="btn small" onClick={() => setSyncOpen(true)} title="Switch username or sign out">
+                👤 {cloud.username}
+              </button>
+            </>
+          ) : (
+            <button className="btn small primary" onClick={() => setSyncOpen(true)} title="Sign in with a username & PIN to save across computers">
+              👤 Sign in / Save
+            </button>
+          )}
+          {cloudNote && <span className="side-note" role="status">{cloudNote}</span>}
         </div>
       </div>
 
@@ -501,6 +593,41 @@ ${doc.html}
           </div>
         </section>
       </div>
+
+      {syncOpen && (
+        <PySyncDialog
+          kind="web"
+          session={cloud}
+          files={filesFor(doc)}
+          assets={[]}
+          onSignIn={(next, loaded) => {
+            setCloud(next);
+            try { sessionStorage.setItem(WEB_CLOUD_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+            if (loaded) {
+              const byName = (n: string) => loaded.files.find((f) => f.name.toLowerCase() === n)?.content;
+              const nextDoc: WebDoc = {
+                html: byName("index.html") ?? loaded.files[0]?.content ?? "",
+                css: byName("style.css") ?? "",
+                js: byName("script.js") ?? "",
+              };
+              setDoc(nextDoc);
+              switchTab(tabRef.current, nextDoc);
+              runPreview(nextDoc);
+              setCloudNote(`Loaded ${next.username}'s project ✓`);
+            } else {
+              setCloudNote(`Saved as ${next.username} ✓`);
+            }
+            setTimeout(() => setCloudNote(null), 3000);
+          }}
+          onSignOut={() => {
+            setCloud(null);
+            try { sessionStorage.removeItem(WEB_CLOUD_KEY); } catch { /* ignore */ }
+            setCloudNote("Signed out (local copy kept)");
+            setTimeout(() => setCloudNote(null), 2500);
+          }}
+          onClose={() => setSyncOpen(false)}
+        />
+      )}
     </div>
   );
 }

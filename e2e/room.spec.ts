@@ -245,7 +245,7 @@ test("view-only link: sees edits live but cannot change anything", async ({ brow
   await v.goto(`/view/${token}`);
   await expect(v.locator(".status")).toHaveText("live");
   await expect(v.locator(".cm-content")).toContainText("teacher code");
-  await expect(v.locator(".chip")).toHaveText("View only");
+  await expect(v.locator("span.chip")).toHaveText("View only");
   await expect(v.getByRole("button", { name: "New file" })).toHaveCount(0);
   await expect(v.locator(".cm-content")).toHaveAttribute("contenteditable", "false");
 

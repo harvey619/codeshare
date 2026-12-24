@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { isValidPin, normalizeUsername } from "../../shared/limits";
-import { base64ToBytes, saveWorkspaceCloud, type CloudSession, type PyAsset, type PyTextFile } from "./pyProject";
+import { base64ToBytes, saveWorkspaceCloud, type CloudKind, type CloudSession, type PyAsset, type PyTextFile } from "./pyProject";
 
 type Props = {
+  kind?: CloudKind;
   session: CloudSession | null;
   files: PyTextFile[];
   assets: PyAsset[];
@@ -11,7 +12,9 @@ type Props = {
   onClose: () => void;
 };
 
-export default function PySyncDialog({ session, files, assets, onSignIn, onSignOut, onClose }: Props) {
+export default function PySyncDialog({ kind = "python", session, files, assets, onSignIn, onSignOut, onClose }: Props) {
+  const apiPrefix = kind === "web" ? "/api/web-playground" : "/api/playground";
+  const label = kind === "web" ? "Web" : "Python";
   const [userDraft, setUserDraft] = useState(session?.username ?? "");
   const [pinDraft, setPinDraft] = useState(session?.pin ?? "");
   const [busy, setBusy] = useState(false);
@@ -29,7 +32,7 @@ export default function PySyncDialog({ session, files, assets, onSignIn, onSignO
 
     setBusy(true);
     try {
-      const res = await fetch(`/api/playground/${encodeURIComponent(username)}/load`, {
+      const res = await fetch(`${apiPrefix}/${encodeURIComponent(username)}/load`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pin }),
@@ -52,7 +55,7 @@ export default function PySyncDialog({ session, files, assets, onSignIn, onSignO
 
       // New username: save the current project right away under this username + PIN.
       const nextSession: CloudSession = { username, pin, savedAt: null };
-      const savedAt = await saveWorkspaceCloud(nextSession, files, assets);
+      const savedAt = await saveWorkspaceCloud(nextSession, files, assets, kind);
       onSignIn({ ...nextSession, savedAt });
       onClose();
     } catch (err) {
@@ -64,8 +67,8 @@ export default function PySyncDialog({ session, files, assets, onSignIn, onSignO
 
   return (
     <div className="backdrop" onClick={busy ? undefined : onClose}>
-      <form className="dialog" role="dialog" aria-label="Save or load your Python project" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
-        <label htmlFor="py-user">Your Python save slot</label>
+      <form className="dialog" role="dialog" aria-label={`Save or load your ${label} project`} onClick={(e) => e.stopPropagation()} onSubmit={submit}>
+        <label htmlFor="py-user">Your {label} save slot</label>
         <p className="hint">
           Pick a username and a 4-digit PIN. Come back on any computer with the same username and PIN to load your files.
         </p>

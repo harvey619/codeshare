@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import LinksPanel from "./LinksPanel";
 import { base64ToBytes } from "../tools/pyProject";
-import { sendProjectToPython } from "../tools/handoff";
+import { sendProjectToPython, sendProjectToWeb } from "../tools/handoff";
 
 // The teacher's dashboard: every room the directory knows about, with End and Delete.
 // The admin token is kept in this browser only.
@@ -143,6 +143,19 @@ export default function AdminPage() {
   }
 
   async function openInPlayground(ws: InspectedWorkspace) {
+    if (ws.username.startsWith("web:")) {
+      const byName = (n: string) => ws.files.find((f) => f.name.toLowerCase() === n)?.content;
+      await sendProjectToWeb(
+        {
+          label: ws.username.slice(4),
+          html: byName("index.html") ?? ws.files[0]?.content ?? "",
+          css: byName("style.css") ?? "",
+          js: byName("script.js") ?? "",
+        },
+        true,
+      );
+      return;
+    }
     await sendProjectToPython(
       {
         label: ws.username,
@@ -216,41 +229,7 @@ export default function AdminPage() {
           <button className="btn primary">Open dashboard</button>
           <p className="side-note">This is the ADMIN_TOKEN secret. It's remembered in this browser until you sign out.</p>
         </form>
-        {inspect && (
-        <div className="backdrop" onClick={() => setInspect(null)}>
-          <div className="dialog history" role="dialog" aria-label={`Student project ${inspect.username}`} onClick={(e) => e.stopPropagation()}>
-            <div className="field-head">
-              <label>Student: {inspect.username}</label>
-              <span className="hint">{inspect.files.length} files · {inspect.assets.length} assets</span>
-            </div>
-            <div className="tabs py-tabs" role="tablist">
-              {inspect.files.map((f, i) => (
-                <div key={f.name} className={`tab${i === inspectFile ? " active" : ""}`}>
-                  <button role="tab" aria-selected={i === inspectFile} className="tab-name" onClick={() => setInspectFile(i)}>
-                    {f.name}
-                  </button>
-                </div>
-              ))}
-            </div>
-            <pre className="result inspect-code">{inspect.files[inspectFile]?.content || "(empty)"}</pre>
-            {inspect.assets.length > 0 && (
-              <div className="py-asset-list">
-                {inspect.assets.map((a) => (
-                  <span key={a.name} className="py-asset-chip">
-                    {a.mime.startsWith("image/") && <img src={`data:${a.mime};base64,${a.b64}`} alt={a.name} />}
-                    <span>{a.name}</span>
-                  </span>
-                ))}
-              </div>
-            )}
-            <div className="dialog-actions">
-              <button className="btn" onClick={() => setInspect(null)}>Close</button>
-              <button className="btn primary" onClick={() => openInPlayground(inspect)}>Open &amp; Run in Playground →</button>
-            </div>
-          </div>
-        </div>
-      )}
-    </main>
+      </main>
     );
   }
 
@@ -350,7 +329,7 @@ export default function AdminPage() {
 
       {(data?.workspaces?.length ?? 0) > 0 && (
         <>
-          <h2 className="admin-h2">Python playgrounds ({data!.workspaces!.length})</h2>
+          <h2 className="admin-h2">Student playgrounds ({data!.workspaces!.length})</h2>
           <div className="table-wrap">
             <table className="grid-table admin-table">
               <thead>
@@ -359,21 +338,28 @@ export default function AdminPage() {
                 </tr>
               </thead>
               <tbody>
-                {data!.workspaces!.map((w) => (
-                  <tr key={w.name}>
-                    <td><code>{w.name}</code></td>
-                    <td>{w.files} code{w.assets > 0 ? `, ${w.assets} assets` : ""}</td>
-                    <td>{size(w.size)}</td>
-                    <td>{ago(w.updated)}</td>
-                    <td>
-                      <div className="admin-actions">
-                        <button className="btn small primary" disabled={!!busy} onClick={() => viewWorkspace(w)}>View code</button>
-                        <button className="btn small" disabled={!!busy} onClick={() => resetPin(w)}>Reset PIN</button>
-                        <button className="btn small danger" disabled={!!busy} onClick={() => deleteWorkspace(w)}>Delete</button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                {data!.workspaces!.map((w) => {
+                  const isWeb = w.name.startsWith("web:");
+                  const display = isWeb ? w.name.slice(4) : w.name;
+                  return (
+                    <tr key={w.name}>
+                      <td>
+                        <code>{display}</code>
+                        <span className="room-tag">{isWeb ? "Web" : "Python"}</span>
+                      </td>
+                      <td>{w.files} code{w.assets > 0 ? `, ${w.assets} assets` : ""}</td>
+                      <td>{size(w.size)}</td>
+                      <td>{ago(w.updated)}</td>
+                      <td>
+                        <div className="admin-actions">
+                          <button className="btn small primary" disabled={!!busy} onClick={() => viewWorkspace(w)}>View code</button>
+                          <button className="btn small" disabled={!!busy} onClick={() => resetPin(w)}>Reset PIN</button>
+                          <button className="btn small danger" disabled={!!busy} onClick={() => deleteWorkspace(w)}>Delete</button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -381,10 +367,13 @@ export default function AdminPage() {
       )}
       {inspect && (
         <div className="backdrop" onClick={() => setInspect(null)}>
-          <div className="dialog history" role="dialog" aria-label={`Student project ${inspect.username}`} onClick={(e) => e.stopPropagation()}>
+          <div className="dialog history" role="dialog" aria-label={`Student project ${inspect.username.replace(/^web:/, "")}`} onClick={(e) => e.stopPropagation()}>
             <div className="field-head">
-              <label>Student: {inspect.username}</label>
-              <span className="hint">{inspect.files.length} files · {inspect.assets.length} assets</span>
+              <label>
+                Student: {inspect.username.replace(/^web:/, "")}{" "}
+                <span className="room-tag">{inspect.username.startsWith("web:") ? "Web" : "Python"}</span>
+              </label>
+              <span className="hint">{inspect.files.length} files{inspect.assets.length > 0 ? ` · ${inspect.assets.length} assets` : ""}</span>
             </div>
             <div className="tabs py-tabs" role="tablist">
               {inspect.files.map((f, i) => (

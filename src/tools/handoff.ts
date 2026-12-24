@@ -99,6 +99,47 @@ export async function takeHandoffPythonProject(): Promise<HandoffPyProject | nul
   }
 }
 
+export type HandoffWebProject = { label?: string; html: string; css: string; js: string };
+
+/** Stage a Web Playground project (e.g. from /admin inspect) and open /tools/web. */
+export async function sendProjectToWeb(project: HandoffWebProject, newTab = false) {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE, "readwrite");
+      tx.objectStore(STORE).put({ ...project, at: Date.now() }, "web-project");
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // IndexedDB unavailable
+  }
+  if (newTab) window.open("/tools/web", "_blank", "noopener");
+  else location.href = "/tools/web";
+}
+
+export async function takeHandoffWebProject(): Promise<HandoffWebProject | null> {
+  try {
+    const db = await openDb();
+    const record = await new Promise<(HandoffWebProject & { at: number }) | undefined>((resolve, reject) => {
+      const tx = db.transaction(STORE, "readwrite");
+      const store = tx.objectStore(STORE);
+      const get = store.get("web-project");
+      get.onsuccess = () => {
+        store.delete("web-project");
+        resolve(get.result as (HandoffWebProject & { at: number }) | undefined);
+      };
+      get.onerror = () => reject(get.error);
+    });
+    db.close();
+    if (!record || Date.now() - record.at > 5 * 60_000) return null;
+    return { label: record.label, html: record.html, css: record.css, js: record.js };
+  } catch {
+    return null;
+  }
+}
+
 /** Open a brand-new live Code Room seeded with one or more files (used by Fork Room and /tools). */
 export function openProjectInRoom(files: SeedFile[]) {
   const room = randomRoomName();

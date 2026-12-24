@@ -12,7 +12,7 @@ import { makeViewToken, readViewToken } from "./viewToken";
 export { Directory, Room, Workspace };
 
 const ROOM_API = /^\/api\/rooms\/([^/]+)\/(images|files|history|explain)(?:\/[0-9a-f-]+)?$/;
-const PLAYGROUND_API = /^\/api\/playground\/([^/]+)\/(load|save)$/;
+const PLAYGROUND_API = /^\/api\/(playground|web-playground)\/([^/]+)\/(load|save)$/;
 const VIEW_LINK = /^\/api\/rooms\/([^/]+)\/view-link$/;
 const VIEW_SOCKET = /^\/parties\/view\/([A-Za-z0-9_-]+)$/;
 const VIEW_API = /^\/api\/view\/([A-Za-z0-9_-]+)\/((?:images|files)\/[0-9a-f-]+)$/;
@@ -67,11 +67,12 @@ export default {
 
     const pgMatch = path.match(PLAYGROUND_API);
     if (pgMatch) {
+      const kind = pgMatch[1];
       let user: string | null = null;
-      try { user = normalizeUsername(decodeURIComponent(pgMatch[1])); } catch { user = null; }
+      try { user = normalizeUsername(decodeURIComponent(pgMatch[2])); } catch { user = null; }
       if (!user) return json({ error: "Username must be 2–24 letters, numbers, - or _" }, 400);
       if (!(await allow(env.UPLOADS, visitor))) return json({ error: "Too many requests, wait a minute" }, 429);
-      if (pgMatch[2] === "save") {
+      if (pgMatch[3] === "save") {
         const bytes = Number(request.headers.get("Content-Length") ?? 0);
         if (bytes > LIMITS.workspaceMaxAssetBytes * 2) return refuseUpload(request, 413, "Project is too large to save");
         if (bytes > 0) {
@@ -80,9 +81,10 @@ export default {
           if (refused) return refuseUpload(request, refused.status, refused.error);
         }
       }
-      const stub = env.Workspace.getByName(user);
+      const key = kind === "web-playground" ? `web:${user}` : user;
+      const stub = env.Workspace.getByName(key);
       const forwarded = new Request(request);
-      forwarded.headers.set("x-codeshare-user", user);
+      forwarded.headers.set("x-codeshare-user", key);
       return stub.fetch(forwarded);
     }
 

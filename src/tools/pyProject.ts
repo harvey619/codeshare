@@ -148,9 +148,16 @@ export function base64ToBytes(b64: string): Uint8Array {
 }
 
 export type CloudSession = { username: string; pin: string; savedAt: number | null };
+export type CloudKind = "python" | "web";
 
-export async function saveWorkspaceCloud(session: CloudSession, files: PyTextFile[], assets: PyAsset[]): Promise<number> {
-  const res = await fetch(`/api/playground/${encodeURIComponent(session.username)}/save`, {
+export async function saveWorkspaceCloud(
+  session: CloudSession,
+  files: PyTextFile[],
+  assets: PyAsset[],
+  kind: CloudKind = "python",
+): Promise<number> {
+  const prefix = kind === "web" ? "/api/web-playground" : "/api/playground";
+  const res = await fetch(`${prefix}/${encodeURIComponent(session.username)}/save`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
