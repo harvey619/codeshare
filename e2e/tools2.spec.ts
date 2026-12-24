@@ -247,9 +247,15 @@ test("tool upgrades: regex replace, JSON tree, diff split, QR wifi and stopwatch
   await expect(page.locator(".diff-split-row").first()).toBeVisible();
 
   await page.goto("/tools/qr");
+  await page.getByRole("button", { name: "Sunset Pop" }).click();
+  await page.getByRole("button", { name: "🚀" }).click();
+  await page.getByLabel("Frame caption").fill("JOIN CLASS");
   await page.getByRole("button", { name: "Wi-Fi network" }).click();
   await page.getByLabel("Network name (SSID)").fill("ClassWiFi");
   await expect(page.locator(".qr-preview img")).toBeVisible();
+  const qrSrc = await page.locator(".qr-preview img").getAttribute("src");
+  expect(decodeURIComponent(qrSrc ?? "")).toContain("JOIN CLASS");
+  expect(decodeURIComponent(qrSrc ?? "")).toContain("🚀");
 
   await page.goto("/tools/picker");
   await page.getByRole("button", { name: "Stopwatch" }).click();

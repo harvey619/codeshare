@@ -13,7 +13,6 @@ import { markdown } from "@codemirror/lang-markdown";
 import * as Y from "yjs";
 import YProvider from "y-partyserver/provider";
 import { yCollab } from "y-codemirror.next";
-import { oneDark } from "@codemirror/theme-one-dark";
 import { LIMITS } from "../shared/limits";
 import {
   MAIN_ID, MAX_TABS, NEW_ROOM_FILE, cleanFileName, dedupeTabs, languageOf, legacyMainName, textKey, withLanguage,
@@ -28,9 +27,12 @@ import HistoryDialog from "./room/HistoryDialog";
 import Toolbar, { ZOOM_MAX, ZOOM_MIN, type Other, type Status } from "./room/Toolbar";
 import { collectRoomFiles, useRunPanel } from "./room/useRunPanel";
 import { useExplain } from "./room/useExplain";
-import { formatLineHash, parseLineHash } from "./room/lineLink";
+import { parseLineHash } from "./room/lineLink";
+import { clickableLinks } from "./room/clickableLinks";
 import { buildZip } from "./room/zip";
 import { openProjectInRoom, takeRoomSeed } from "./tools/handoff";
+import { editorThemeExtension, isValidEditorTheme, type EditorThemeId } from "./tools/editorThemes";
+import { useStored } from "./tools/util";
 
 const LANG_EXT: Record<Language, () => Extension> = {
   Markdown: () => markdown(),
@@ -80,11 +82,15 @@ type Props = {
   room: string | null;
   viewToken?: string;
   dark: boolean;
+  onPeopleCount?: (count: number) => void;
 };
 
-export default function Editor({ room, viewToken, dark }: Props) {
+export default function Editor({ room, viewToken, dark, onPeopleCount }: Props) {
   const readOnly = room === null;
   const apiBase = room ? `/api/rooms/${room}` : `/api/view/${viewToken}`;
+
+  const [themeSaved, setThemeSaved] = useStored("tools.editorTheme", "auto");
+  const editorTheme: EditorThemeId = isValidEditorTheme(themeSaved) ? themeSaved : "auto";
 
   const host = useRef<HTMLDivElement>(null);
   const language = useRef(new Compartment());
@@ -92,6 +98,7 @@ export default function Editor({ room, viewToken, dark }: Props) {
   const readOnlyComp = useRef(new Compartment());
   const session = useRef<Session | null>(null);
   const darkRef = useRef(dark);
+  const editorThemeRef = useRef<EditorThemeId>(editorTheme);
   const lockedRef = useRef(false);
   const handRaisedAt = useRef(0);
 
@@ -99,7 +106,6 @@ export default function Editor({ room, viewToken, dark }: Props) {
   const [notice, setNotice] = useState<string | null>(null);
   const [locked, setLocked] = useState(false);
   const [codeCopied, setCodeCopied] = useState(false);
-  const [lineCopied, setLineCopied] = useState(false);
   const [me, setMe] = useState(getLocalUser);
   const [hand, setHand] = useState(false);
   const [presenting, setPresenting] = useState(false);
@@ -174,8 +180,9 @@ export default function Editor({ room, viewToken, dark }: Props) {
           keymap.of([indentWithTab]),
           sizeLimit,
           EditorView.contentAttributes.of({ "aria-label": `Code editor (${nameOf(id)})` }),
+          clickableLinks(),
           language.current.of(LANG_EXT[languageOf(nameOf(id))]()),
-          theme.current.of(darkRef.current ? oneDark : []),
+          theme.current.of(editorThemeExtension(editorThemeRef.current, darkRef.current)),
           readOnlyComp.current.of(readOnlyExt(readOnly || lockedRef.current)),
           yCollab(ytext, awareness, { undoManager }),
         ],
@@ -423,8 +430,13 @@ export default function Editor({ room, viewToken, dark }: Props) {
 
   useEffect(() => {
     darkRef.current = dark;
-    session.current?.view.dispatch({ effects: theme.current.reconfigure(dark ? oneDark : []) });
-  }, [dark]);
+    editorThemeRef.current = editorTheme;
+    session.current?.view.dispatch({ effects: theme.current.reconfigure(editorThemeExtension(editorTheme, dark)) });
+  }, [dark, editorTheme]);
+
+  useEffect(() => {
+    onPeopleCount?.(1 + others.length);
+  }, [others.length, onPeopleCount]);
 
   useEffect(() => {
     try {
@@ -514,24 +526,6 @@ export default function Editor({ room, viewToken, dark }: Props) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  async function linkLine() {
-    const view = session.current?.view;
-    if (!view) return;
-    const sel = view.state.selection.main;
-    const start = view.state.doc.lineAt(sel.from).number;
-    const end = view.state.doc.lineAt(sel.to).number;
-    const hash = formatLineHash(shownTabs.length > 1 ? activeTab.name : undefined, start, end);
-    const full = `${location.origin}${location.pathname}${hash}`;
-    history.replaceState(null, "", `${location.pathname}${hash}`);
-    try {
-      await navigator.clipboard.writeText(full);
-    } catch {
-      // hash is still updated in the address bar
-    }
-    setLineCopied(true);
-    setTimeout(() => setLineCopied(false), 1500);
-  }
-
   function rename() {
     const name = prompt("Your name", me.name)?.trim().slice(0, 30);
     if (!name) return;
@@ -566,8 +560,9 @@ export default function Editor({ room, viewToken, dark }: Props) {
         turtleBusy={runner.turtleBusy}
         zoom={zoom}
         setZoom={setZoom}
+        editorTheme={editorTheme}
+        onEditorTheme={(t) => setThemeSaved(t)}
         codeCopied={codeCopied}
-        lineCopied={lineCopied}
         explainBusy={!!explain?.busy}
         hand={hand}
         presenting={presenting}
@@ -585,7 +580,6 @@ export default function Editor({ room, viewToken, dark }: Props) {
           setCodeCopied(true);
           setTimeout(() => setCodeCopied(false), 1500);
         }}
-        onLinkLine={linkLine}
         onDownload={download}
         onDownloadZip={downloadZip}
         onFork={forkRoom}

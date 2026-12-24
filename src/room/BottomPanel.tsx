@@ -96,7 +96,7 @@ export default function BottomPanel(p: Props) {
           className="panel-body preview"
           style={{ display: p.tab === "preview" ? "block" : "none" }}
           title="Page preview"
-          sandbox="allow-scripts allow-modals allow-forms"
+          sandbox="allow-scripts allow-modals allow-forms allow-popups allow-popups-to-escape-sandbox"
           srcDoc={p.preview.html}
         />
       )}

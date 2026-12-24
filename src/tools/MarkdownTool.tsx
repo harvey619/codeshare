@@ -1,6 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { marked } from "marked";
-import DOMPurify from "dompurify";
+import { renderSafeMarkdown } from "../run/markdownPage";
 import { CopyButton } from "./shared";
 import { downloadBlob, useStored } from "./util";
 import { openCodeInRoom } from "./handoff";
@@ -34,7 +33,7 @@ export default function MarkdownTool() {
   const [dragging, setDragging] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const html = useMemo(() => DOMPurify.sanitize(marked.parse(text, { async: false, gfm: true, breaks: true })), [text]);
+  const html = useMemo(() => renderSafeMarkdown(text), [text]);
 
   const words = useMemo(() => (text.trim() ? text.trim().split(/\s+/).length : 0), [text]);
   const readMin = Math.max(1, Math.round(words / 200));

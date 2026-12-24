@@ -1,4 +1,5 @@
 import { LANGUAGES, languageOf, type FileTab, type Language } from "../../shared/files";
+import { EDITOR_THEMES, type EditorThemeId } from "../tools/editorThemes";
 import type { User } from "../presence";
 
 export type Status = "connecting" | "live" | "offline";
@@ -18,8 +19,9 @@ type Props = {
   turtleBusy: boolean;
   zoom: number;
   setZoom: (fn: (z: number) => number) => void;
+  editorTheme: EditorThemeId;
+  onEditorTheme: (t: EditorThemeId) => void;
   codeCopied: boolean;
-  lineCopied: boolean;
   explainBusy: boolean;
   hand: boolean;
   presenting: boolean;
@@ -33,7 +35,6 @@ type Props = {
   onRun: () => void;
   onStop: () => void;
   onCopy: () => void;
-  onLinkLine: () => void;
   onDownload: () => void;
   onDownloadZip: () => void;
   onFork: () => void;
@@ -99,10 +100,17 @@ export default function Toolbar(p: Props) {
             A+
           </button>
         </span>
+        <select
+          value={p.editorTheme}
+          onChange={(e) => p.onEditorTheme(e.target.value as EditorThemeId)}
+          aria-label="Editor theme"
+          title="Code editor theme"
+        >
+          {EDITOR_THEMES.map((t) => (
+            <option key={t.id} value={t.id}>{t.label}</option>
+          ))}
+        </select>
         <button className="btn small" onClick={p.onCopy}>{p.codeCopied ? "Copied ✓" : "Copy code"}</button>
-        <button className="btn small" onClick={p.onLinkLine} title="Copy link to current line or selection">
-          {p.lineCopied ? "Linked ✓" : "Link line"}
-        </button>
         <button className="btn small" onClick={p.onDownload} title={`Download ${p.activeTab.name}`}>Download</button>
         {p.tabCount > 1 && (
           <button className="btn small" onClick={p.onDownloadZip} title="Save all files as a .zip archive">

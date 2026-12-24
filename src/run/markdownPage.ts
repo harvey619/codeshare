@@ -11,10 +11,22 @@ pre { background: #f6f7f9; border: 1px solid #e3e5ea; padding: 12px 14px; border
 pre code { background: none; padding: 0; }
 blockquote { margin: 1em 0; padding: 6px 16px; background: #f4f1ff; border-radius: 8px; color: #444; }
 table { border-collapse: collapse; } th, td { border: 1px solid #d8dbe2; padding: 6px 10px; text-align: left; }
-img { max-width: 100%; } a { color: #6a4cf0; }
+img { max-width: 100%; }
+a { color: #6d4aff; text-decoration: underline; text-underline-offset: 2px; }
+a:hover { opacity: 0.8; }
 `;
 
+export function renderSafeMarkdown(text: string): string {
+  const raw = marked.parse(text, { async: false, gfm: true, breaks: true });
+  const clean = DOMPurify.sanitize(raw, { ADD_ATTR: ["target", "rel"] });
+  // Make external links open safely in a new tab so clicking works inside preview iframes too.
+  return clean.replace(/<a\s+([^>]*href=["'](?:https?:|mailto:)[^"']*["'][^>]*)>/gi, (_m, attrs: string) => {
+    const cleaned = attrs.replace(/\s*(?:target|rel)=["'][^"']*["']/gi, "");
+    return `<a ${cleaned} target="_blank" rel="noopener noreferrer">`;
+  });
+}
+
 export function markdownPage(text: string) {
-  const body = DOMPurify.sanitize(marked.parse(text, { async: false, gfm: true, breaks: true }));
+  const body = renderSafeMarkdown(text);
   return `<!doctype html><meta charset="utf-8"><style>${STYLE}</style>${body}`;
 }

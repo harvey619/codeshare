@@ -348,14 +348,28 @@ test("text can be made very large", async ({ page }) => {
   await page.evaluate(() => localStorage.removeItem("codeshare-font-size"));
 });
 
-test("line links, zip export, follow-me presenter and clear hands", async ({ browser }) => {
+test("zip export, follow-me presenter, clear hands, big URL, room switcher, themes and clickable md links", async ({ browser }) => {
   const room = newRoom();
   const a = await (await browser.newContext({ permissions: ["clipboard-read", "clipboard-write"] })).newPage();
   const b = await (await browser.newContext()).newPage();
   await openRoom(a, room);
   await openRoom(b, room);
 
-  await type(a, "line 1\nline 2\nline 3\nline 4");
+  // Link line button was removed; Editor theme selector is present in live rooms.
+  await expect(a.getByRole("button", { name: "Link line" })).toHaveCount(0);
+  await a.getByLabel("Editor theme").selectOption("dracula");
+  await expect
+    .poll(() => a.locator(".editor .cm-editor").evaluate((el) => getComputedStyle(el).backgroundColor))
+    .toBe("rgb(40, 42, 54)");
+
+  // Clickable links in .md: both inline ↗ link in editor AND target=_blank link in Markdown Preview.
+  await type(a, "Visit [Harveys](https://harveycodes.com/tools) or https://example.com/docs");
+  await expect(a.locator('a.cm-link-open[href="https://harveycodes.com/tools"]')).toBeVisible();
+  await expect(a.locator('a.cm-link-open[href="https://example.com/docs"]')).toBeVisible();
+  await a.getByRole("button", { name: /Preview/ }).click();
+  const previewLink = a.frameLocator('iframe[title="Page preview"]').locator('a[href="https://harveycodes.com/tools"]');
+  await expect(previewLink).toHaveAttribute("target", "_blank");
+
   a.once("dialog", (d) => d.accept("extra.py"));
   await a.getByRole("button", { name: "New file" }).click();
   await expect(b.getByRole("tab", { name: "extra.py" })).toBeVisible({ timeout: 5000 });
@@ -372,14 +386,22 @@ test("line links, zip export, follow-me presenter and clear hands", async ({ bro
   expect(zipBuf.toString("utf8")).toContain("extra.py");
   expect(zipBuf.toString("utf8")).toContain("notes.md");
 
-  // Link line copies a hash pointing to the active tab and line, and opening it jumps straight there.
-  await a.getByRole("button", { name: "Link line" }).click();
-  const copiedLink = await a.evaluate(() => navigator.clipboard.readText());
-  expect(copiedLink).toMatch(/#extra\.py:L\d+/);
-  const c = await (await browser.newContext()).newPage();
-  await c.goto(copiedLink);
-  await expect(c.locator(".status")).toHaveText("live");
-  await expect(c.getByRole("tab", { name: "extra.py" })).toHaveAttribute("aria-selected", "true");
+  // Big URL overlay dynamically shows the current /room path + QR code + live people count.
+  await a.getByRole("button", { name: /Big URL/ }).click();
+  const bigDlg = a.getByRole("dialog", { name: "Big link display" });
+  await expect(bigDlg).toBeVisible();
+  await expect(bigDlg.locator(".big-url-path")).toHaveText(room);
+  await expect(bigDlg.locator(".big-url-qr img")).toBeVisible();
+  await expect(bigDlg).toContainText("2 people in room");
+  await a.keyboard.press("Escape");
+  await expect(bigDlg).toBeHidden();
+
+  // Clickable room switcher opens when clicking the /room pill in the header.
+  await a.locator("button.room").click();
+  const swDlg = a.getByRole("dialog", { name: "Switch room" });
+  await expect(swDlg).toBeVisible();
+  await a.keyboard.press("Escape");
+  await expect(swDlg).toBeHidden();
 
   // Raise hand + Clear hands lowers raised hands for everyone.
   await b.getByRole("button", { name: "Raise hand" }).click();

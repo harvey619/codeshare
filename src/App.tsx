@@ -1,12 +1,14 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
-import { classReturnPath, resolveRoom } from "./room";
+import { classReturnPath, rememberRoom, resolveRoom } from "./room";
 import { getTheme, saveTheme, type Theme } from "./theme";
 import { usePwa } from "./pwa";
 import NewRoomDialog from "./NewRoomDialog";
+import RoomSwitcher from "./RoomSwitcher";
 
 const Editor = lazy(() => import("./Editor"));
 const ToolsPage = lazy(() => import("./tools/ToolsPage"));
 const AdminPage = lazy(() => import("./admin/AdminPage"));
+const BigUrlDialog = lazy(() => import("./BigUrlDialog"));
 
 const isToolsPath = (path: string) => /^\/tools(\/|$)/.test(path);
 
@@ -35,7 +37,10 @@ export default function App() {
     const back = classReturnPath();
     return (
       <div className="app">
-        <Header label="/tools" actions={<><a className="btn" href={back ?? "/"}>{back ? "Back to class" : "Code room"}</a>{toggle}</>} />
+        <Header
+          label={location.pathname}
+          actions={<><a className="btn" href={back ?? "/"}>{back ? "Back to class" : "Code room"}</a>{toggle}</>}
+        />
         <div className="page-scroll">
           <Suspense fallback={<p className="tools-loading">Loading…</p>}>
             <ToolsPage />
@@ -61,50 +66,101 @@ export default function App() {
   return <RoomApp viewToken={viewToken} dark={theme === "dark"} toggle={toggle} />;
 }
 
-function Header({ label, actions }: { label: string; actions: ReactNode }) {
+function Header({
+  label,
+  room,
+  peopleCount,
+  actions,
+}: {
+  label: string;
+  room?: string | null;
+  peopleCount?: number;
+  actions: ReactNode;
+}) {
   const { canInstall, isOffline, install } = usePwa();
+  const [showBig, setShowBig] = useState(false);
+  const [showSwitch, setShowSwitch] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        setShowSwitch((v) => !v);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
   return (
-    <header className="app-header">
-      <a className="brand" href="/">
-        <img src="/favicon.svg" alt="" />
-        <span>harveys</span>
-      </a>
-      <span className="room">{label}</span>
-      {isOffline && (
-        <span className="net-pill offline" role="status" title="You are offline — cached tools still work">
-          Offline
-        </span>
-      )}
-      <div className="actions">
-        {canInstall && (
-          <button className="btn install-btn" onClick={() => void install()} title="Install harveys as an app for offline use">
-            ↓ Install
-          </button>
+    <>
+      <header className="app-header">
+        <a className="brand" href="/">
+          <img src="/favicon.svg" alt="" />
+          <span>harveys</span>
+        </a>
+        <button
+          type="button"
+          className="room room-btn"
+          onClick={() => setShowSwitch(true)}
+          title="Switch room or jump (Ctrl/Cmd + J)"
+        >
+          {label}
+        </button>
+        <button
+          type="button"
+          className="btn small big-url-trigger"
+          onClick={() => setShowBig(true)}
+          title="Show link huge on screen with QR code for the class"
+        >
+          ⛶ Big URL
+        </button>
+        {isOffline && (
+          <span className="net-pill offline" role="status" title="You are offline — cached tools still work">
+            Offline
+          </span>
         )}
-        {actions}
-      </div>
-    </header>
+        <div className="actions">
+          {canInstall && (
+            <button className="btn install-btn" onClick={() => void install()} title="Install harveys as an app for offline use">
+              ↓ Install
+            </button>
+          )}
+          {actions}
+        </div>
+      </header>
+      {showBig && (
+        <Suspense fallback={null}>
+          <BigUrlDialog room={room} peopleCount={peopleCount} onClose={() => setShowBig(false)} />
+        </Suspense>
+      )}
+      {showSwitch && <RoomSwitcher currentPath={label} onClose={() => setShowSwitch(false)} />}
+    </>
   );
 }
 
 function RoomApp({ viewToken, dark, toggle }: { viewToken?: string; dark: boolean; toggle: ReactNode }) {
-  const [room] = useState(() => viewToken ? null : resolveRoom());
+  const [room] = useState(() => (viewToken ? null : resolveRoom()));
   const [more, setMore] = useState(false);
   const [showNew, setShowNew] = useState(false);
+  const [peopleCount, setPeopleCount] = useState(1);
   const path = room ? `/${room}` : `/view/${viewToken}`;
 
   useEffect(() => {
+    if (room) rememberRoom(room);
     try {
       sessionStorage.setItem("class.path", path);
     } catch {
       // Storage may be disabled. Tools still has its default code-room link.
     }
-  }, [path]);
+  }, [room, path]);
 
   return (
     <div className={`app classroom${more ? " expanded" : ""}`}>
       <Header
         label={room ? path : "view only"}
+        room={room}
+        peopleCount={peopleCount}
         actions={
           <>
             <ShareLinks room={room} path={path} />
@@ -118,7 +174,7 @@ function RoomApp({ viewToken, dark, toggle }: { viewToken?: string; dark: boolea
         }
       />
       <Suspense fallback={<p className="tools-loading" role="status">Opening room…</p>}>
-        <Editor room={room} viewToken={viewToken} dark={dark} />
+        <Editor room={room} viewToken={viewToken} dark={dark} onPeopleCount={setPeopleCount} />
       </Suspense>
       {showNew && <NewRoomDialog onClose={() => setShowNew(false)} />}
     </div>

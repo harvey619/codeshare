@@ -1,8 +1,7 @@
-import { useEffect, useState } from "react";
-import QRCode from "qrcode";
-import { copyImageBlob } from "./util";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { buildStyledQrSvg, QR_PRESETS, STICKERS, type DotStyle, type EyeStyle, type QrLevel, type QrStyle } from "./qrRender";
+import { canvasBlob, copyImageBlob } from "./util";
 
-type Level = "L" | "M" | "Q" | "H";
 type Mode = "text" | "wifi";
 type Security = "WPA" | "WEP" | "nopass";
 
@@ -15,17 +14,49 @@ function download(href: string, name: string) {
 
 const escWifi = (s: string) => s.replace(/([\\;,:"])/g, "\\$1");
 
+const DEFAULT_STYLE: QrStyle = {
+  dark: "#7c5cff",
+  dark2: "#06b6d4",
+  useGradient: true,
+  light: "#0d111a",
+  dots: "rounded",
+  eyes: "rounded",
+  badge: "",
+  logoDataUrl: null,
+  caption: "",
+};
+
+async function svgToPngBlob(svg: string, size = 1024): Promise<Blob> {
+  const match = svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/);
+  const vw = match ? Number(match[1]) : 1;
+  const vh = match ? Number(match[2]) : 1;
+  const width = size;
+  const height = Math.round((size * vh) / vw);
+
+  const img = new Image();
+  const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  await new Promise<void>((res, rej) => {
+    img.onload = () => res();
+    img.onerror = () => rej(new Error("Could not render QR PNG"));
+    img.src = url;
+  });
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d")!;
+  ctx.drawImage(img, 0, 0, width, height);
+  return canvasBlob(canvas, "image/png");
+}
+
 export default function QrTool() {
+  const logoInput = useRef<HTMLInputElement>(null);
   const [mode, setMode] = useState<Mode>("text");
   const [text, setText] = useState(location.origin);
   const [ssid, setSsid] = useState("");
   const [wifiPass, setWifiPass] = useState("");
   const [wifiSec, setWifiSec] = useState<Security>("WPA");
-  const [level, setLevel] = useState<Level>("M");
-  const [dark, setDark] = useState("#000000");
-  const [light, setLight] = useState("#ffffff");
-  const [svg, setSvg] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [level, setLevel] = useState<QrLevel>("M");
+  const [style, setStyle] = useState<QrStyle>(DEFAULT_STYLE);
   const [copied, setCopied] = useState(false);
   const [projecting, setProjecting] = useState(false);
 
@@ -36,16 +67,14 @@ export default function QrTool() {
         ? `WIFI:T:${wifiSec};S:${escWifi(ssid.trim())};P:${wifiSec === "nopass" ? "" : escWifi(wifiPass)};;`
         : "";
 
-  useEffect(() => {
-    let current = true;
-    if (!payload) return;
-    QRCode.toString(payload, { type: "svg", margin: 2, errorCorrectionLevel: level, color: { dark, light } })
-      .then((out) => current && (setSvg(out), setError(null)))
-      .catch(() => current && (setSvg(null), setError("Too much text for one QR code.")));
-    return () => {
-      current = false;
-    };
-  }, [payload, level, dark, light]);
+  const { svg, error } = useMemo(() => {
+    if (!payload) return { svg: null, error: null };
+    try {
+      return { svg: buildStyledQrSvg(payload, level, style), error: null };
+    } catch {
+      return { svg: null, error: "Too much text for one QR code." };
+    }
+  }, [payload, level, style]);
 
   useEffect(() => {
     if (!projecting) return;
@@ -54,24 +83,33 @@ export default function QrTool() {
     return () => document.removeEventListener("keydown", onKey);
   }, [projecting]);
 
-  const shown = payload ? svg : null;
-  const svgUrl = shown ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(shown)}` : null;
-
-  async function makePngUrl() {
-    return QRCode.toDataURL(payload, { width: 1024, margin: 2, errorCorrectionLevel: level, color: { dark, light } });
-  }
+  const svgUrl = svg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` : null;
+  const patch = (next: Partial<QrStyle>) => setStyle((s) => ({ ...s, ...next }));
 
   async function downloadPng() {
-    download(await makePngUrl(), "qr-code.png");
+    if (!svg) return;
+    const blob = await svgToPngBlob(svg, 1024);
+    const url = URL.createObjectURL(blob);
+    download(url, "qr-code.png");
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   async function copyPng() {
-    const res = await fetch(await makePngUrl());
-    const ok = await copyImageBlob(await res.blob());
-    if (ok) {
+    if (!svg) return;
+    const blob = await svgToPngBlob(svg, 1024);
+    if (await copyImageBlob(blob)) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     }
+  }
+
+  function loadLogo(file: File | undefined) {
+    if (!file || !file.type.startsWith("image/")) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") patch({ logoDataUrl: reader.result, badge: "" });
+    };
+    reader.readAsDataURL(file);
   }
 
   return (
@@ -85,7 +123,7 @@ export default function QrTool() {
         {mode === "text" ? (
           <>
             <label htmlFor="qr-text">Link or text</label>
-            <textarea id="qr-text" value={text} onChange={(e) => setText(e.target.value)} rows={4} autoFocus />
+            <textarea id="qr-text" value={text} onChange={(e) => setText(e.target.value)} rows={3} autoFocus />
           </>
         ) : (
           <>
@@ -106,32 +144,121 @@ export default function QrTool() {
           </>
         )}
 
-        <label htmlFor="qr-level">Error correction</label>
-        <select id="qr-level" value={level} onChange={(e) => setLevel(e.target.value as Level)}>
-          <option value="L">Low (smallest)</option>
-          <option value="M">Medium</option>
-          <option value="Q">High</option>
-          <option value="H">Highest (survives a logo or damage)</option>
-        </select>
+        <label>Fun style presets</label>
+        <div className="qr-presets" role="group" aria-label="QR style presets">
+          {QR_PRESETS.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className="qr-preset"
+              onClick={() => patch(p.style)}
+            >
+              <span
+                className="qr-preset-swatch"
+                style={{
+                  background: p.style.useGradient
+                    ? `linear-gradient(135deg, ${p.style.dark}, ${p.style.dark2})`
+                    : p.style.dark,
+                  borderColor: p.style.light,
+                }}
+                aria-hidden="true"
+              />
+              {p.name}
+            </button>
+          ))}
+        </div>
 
         <div className="json-bar">
-          <label>Foreground <input type="color" value={dark} onChange={(e) => setDark(e.target.value)} aria-label="QR foreground colour" /></label>
-          <label>Background <input type="color" value={light} onChange={(e) => setLight(e.target.value)} aria-label="QR background colour" /></label>
-          {(dark !== "#000000" || light !== "#ffffff") && (
-            <button className="btn small" onClick={() => (setDark("#000000"), setLight("#ffffff"))}>Reset colours</button>
+          <span>Dots</span>
+          <div className="seg" role="group" aria-label="Dot shape">
+            {([["square", "Square"], ["rounded", "Rounded"], ["dots", "Dots"], ["diamond", "Diamond"]] as [DotStyle, string][]).map(([id, lbl]) => (
+              <button key={id} className={style.dots === id ? "active" : ""} aria-pressed={style.dots === id} onClick={() => patch({ dots: id })}>{lbl}</button>
+            ))}
+          </div>
+          <span>Eyes</span>
+          <div className="seg" role="group" aria-label="Corner eye style">
+            {([["square", "Square"], ["rounded", "Rounded"], ["leaf", "Leaf"]] as [EyeStyle, string][]).map(([id, lbl]) => (
+              <button key={id} className={style.eyes === id ? "active" : ""} aria-pressed={style.eyes === id} onClick={() => patch({ eyes: id })}>{lbl}</button>
+            ))}
+          </div>
+        </div>
+
+        <div className="json-bar">
+          <label>Colour 1 <input type="color" value={style.dark} onChange={(e) => patch({ dark: e.target.value })} aria-label="QR foreground colour" /></label>
+          <label>
+            <input type="checkbox" checked={style.useGradient} onChange={(e) => patch({ useGradient: e.target.checked })} /> Gradient
+          </label>
+          {style.useGradient && (
+            <label>Colour 2 <input type="color" value={style.dark2} onChange={(e) => patch({ dark2: e.target.value })} aria-label="QR gradient end colour" /></label>
           )}
+          <label>Background <input type="color" value={style.light} onChange={(e) => patch({ light: e.target.value })} aria-label="QR background colour" /></label>
+        </div>
+
+        <label>Center sticker or logo</label>
+        <div className="json-bar">
+          <div className="qr-stickers" role="group" aria-label="Center sticker">
+            {STICKERS.map((s) => (
+              <button
+                key={s || "none"}
+                type="button"
+                className={`btn small${!style.logoDataUrl && style.badge === s ? " primary" : ""}`}
+                onClick={() => patch({ badge: s, logoDataUrl: null })}
+                title={s ? `Use ${s}` : "No sticker"}
+              >
+                {s || "None"}
+              </button>
+            ))}
+          </div>
+          <input
+            className="code-input qr-badge-input"
+            value={style.badge}
+            maxLength={4}
+            placeholder="Custom"
+            aria-label="Custom center emoji or letters"
+            onChange={(e) => patch({ badge: e.target.value, logoDataUrl: null })}
+          />
+          <button type="button" className="btn small" onClick={() => logoInput.current?.click()}>
+            {style.logoDataUrl ? "Change logo" : "Upload logo"}
+          </button>
+          {style.logoDataUrl && (
+            <button type="button" className="btn small" onClick={() => patch({ logoDataUrl: null })}>Clear logo</button>
+          )}
+          <input ref={logoInput} type="file" accept="image/*" hidden onChange={(e) => { loadLogo(e.target.files?.[0]); e.target.value = ""; }} />
+        </div>
+
+        <div className="json-bar">
+          <label className="qr-caption-field">
+            Frame caption
+            <input
+              className="code-input"
+              value={style.caption}
+              maxLength={24}
+              placeholder="e.g. SCAN ME"
+              aria-label="Frame caption"
+              onChange={(e) => patch({ caption: e.target.value })}
+            />
+          </label>
+          <label htmlFor="qr-level">
+            Correction
+            <select id="qr-level" value={level} onChange={(e) => setLevel(e.target.value as QrLevel)}>
+              <option value="L">Low</option>
+              <option value="M">Medium</option>
+              <option value="Q">High</option>
+              <option value="H">Highest</option>
+            </select>
+          </label>
         </div>
 
         {payload && error && <p className="side-note error">{error}</p>}
         <div className="qr-actions">
-          <button className="btn primary" disabled={!shown} onClick={downloadPng}>Download PNG</button>
+          <button className="btn primary" disabled={!svg} onClick={downloadPng}>Download PNG</button>
           <button className="btn" disabled={!svgUrl} onClick={() => svgUrl && download(svgUrl, "qr-code.svg")}>Download SVG</button>
-          <button className="btn" disabled={!shown} onClick={copyPng}>{copied ? "Copied ✓" : "Copy PNG"}</button>
+          <button className="btn" disabled={!svg} onClick={copyPng}>{copied ? "Copied ✓" : "Copy PNG"}</button>
           <button className="btn" disabled={!svgUrl} onClick={() => setProjecting(true)}>Fullscreen</button>
         </div>
       </div>
 
-      <div className="qr-preview" style={{ background: light }}>
+      <div className="qr-preview" style={{ background: style.light }}>
         {svgUrl ? <img src={svgUrl} alt="QR code preview" /> : <p className="side-note">{mode === "wifi" ? "Enter a Wi-Fi name to make a code" : "Type something to make a code"}</p>}
       </div>
 
