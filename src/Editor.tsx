@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { basicSetup } from "codemirror";
 import { EditorState, Compartment } from "@codemirror/state";
 import type { Extension } from "@codemirror/state";
@@ -16,18 +16,18 @@ import { yCollab } from "y-codemirror.next";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { LIMITS } from "../shared/limits";
 import {
-  LANGUAGES, MAIN_ID, MAX_TABS, NEW_ROOM_FILE, cleanFileName, dedupeTabs, languageOf, legacyMainName, textKey, withLanguage,
+  MAIN_ID, MAX_TABS, NEW_ROOM_FILE, cleanFileName, dedupeTabs, languageOf, legacyMainName, textKey, withLanguage,
   type FileTab, type Language,
 } from "../shared/files";
-import { getLocalUser, saveLocalUser, type User } from "./presence";
+import { getLocalUser, saveLocalUser } from "./presence";
 import { compressImage, deleteUpload, isAcceptedImage, uploadFile, uploadImage, type FileMeta, type ImageMeta } from "./images";
 import Sidebar from "./Sidebar";
 import Tabs from "./room/Tabs";
 import BottomPanel, { type PanelTab } from "./room/BottomPanel";
 import HistoryDialog from "./room/HistoryDialog";
-import { TurtleView } from "./run/turtleView";
-import { Runner, runKind, type OutLine, type RunEvent } from "./run/runner";
-import { buildHtml } from "./run/buildHtml";
+import Toolbar, { ZOOM_MAX, ZOOM_MIN, type Other, type Status } from "./room/Toolbar";
+import { collectRoomFiles, useRunPanel } from "./room/useRunPanel";
+import { useExplain } from "./room/useExplain";
 
 const LANG_EXT: Record<Language, () => Extension> = {
   Markdown: () => markdown(),
@@ -42,7 +42,6 @@ const LANG_EXT: Record<Language, () => Extension> = {
 
 const sizeLimit = EditorState.changeFilter.of((tr) => tr.newDoc.length <= LIMITS.docChars);
 
-type Status = "connecting" | "live" | "offline";
 const CLOSE_REASONS: Record<number, string> = {
   1008: "You were sending too fast. Reconnecting…",
   1009: "That change was too large to send.",
@@ -51,15 +50,9 @@ const CLOSE_REASONS: Record<number, string> = {
   4001: "The teacher ended this session. Refresh the page to rejoin.",
   4002: "The teacher deleted this room. Refresh the page to start fresh.",
 };
-// Close codes that mean "don't reconnect on your own".
 const FINAL = new Set([4001, 4002]);
-
-type Other = User & { id: number; hand: boolean; tab?: string; line?: number };
-
 const ZOOM_KEY = "codeshare-font-size";
-const ZOOM_MIN = 10;
-const ZOOM_MAX = 64;
-const zoomStep = (z: number) => (z < 20 ? 2 : 4);
+
 function loadZoom() {
   try {
     const n = Number(localStorage.getItem(ZOOM_KEY));
@@ -68,8 +61,6 @@ function loadZoom() {
     return 14;
   }
 }
-
-const MAX_LINES = 500;
 
 type Session = {
   doc: Y.Doc;
@@ -118,27 +109,19 @@ export default function Editor({ room, viewToken, dark }: Props) {
 
   const [zoom, setZoom] = useState(loadZoom);
   const [historyDoc, setHistoryDoc] = useState<Y.Doc | null>(null);
-
-  // Run / preview / explain panel (local to each person, not shared).
   const [panel, setPanel] = useState<PanelTab | null>(null);
-  const [lines, setLines] = useState<OutLine[]>([]);
-  const [runStatus, setRunStatus] = useState<string | null>(null);
-  const [running, setRunning] = useState(false);
-  const [stdin, setStdin] = useState("");
-  const [waiting, setWaiting] = useState<{ prompt: string } | null>(null);
-  const [pyInteractive, setPyInteractive] = useState<boolean | null>(null);
-  const [preview, setPreview] = useState<{ html: string; key: number } | null>(null);
-  const [explain, setExplain] = useState<{ text: string; busy: boolean; error: string | null } | null>(null);
-  const runner = useRef<Runner | null>(null);
-  // Python turtle drawings: created on first use, kept for the session.
-  const turtle = useRef<TurtleView | null>(null);
-  const [turtleOn, setTurtleOn] = useState<TurtleView | null>(null);
-  const [turtleBusy, setTurtleBusy] = useState(false);
-  const getTurtle = useCallback(() => (turtle.current ??= new TurtleView(setTurtleBusy, (ev) => runner.current?.turtleEvent(ev))), []);
 
   const shownTabs = tabs.length ? tabs : [{ id: MAIN_ID, name: NEW_ROOM_FILE }];
   const activeTab = shownTabs.find((t) => t.id === active) ?? shownTabs[0];
-  const kind = runKind(activeTab.name);
+
+  const code = () => session.current?.view.state.doc.toString() ?? "";
+  const runner = useRunPanel({
+    activeTab,
+    getCode: code,
+    getAllFiles: () => (session.current ? collectRoomFiles(session.current.doc, tabsRef.current) : []),
+    setPanel,
+  });
+  const { explain, explainCode } = useExplain(apiBase, !!room, setPanel);
 
   useEffect(() => {
     const doc = new Y.Doc();
@@ -153,7 +136,6 @@ export default function Editor({ room, viewToken, dark }: Props) {
     const local = getLocalUser();
     awareness.setLocalStateField("user", { ...local, colorLight: local.color + "33" });
 
-    // A new room starts with notes.md; a room from before files existed keeps its code's language.
     const firstName = () => {
       const lang = ymeta.get("language");
       if (lang) return legacyMainName(lang);
@@ -178,6 +160,7 @@ export default function Editor({ room, viewToken, dark }: Props) {
           basicSetup,
           keymap.of([indentWithTab]),
           sizeLimit,
+          EditorView.contentAttributes.of({ "aria-label": `Code editor (${nameOf(id)})` }),
           language.current.of(LANG_EXT[languageOf(nameOf(id))]()),
           theme.current.of(darkRef.current ? oneDark : []),
           readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : [],
@@ -188,7 +171,6 @@ export default function Editor({ room, viewToken, dark }: Props) {
 
     const view = new EditorView({ parent: host.current!, state: makeState(MAIN_ID) });
 
-    // Tell others which file and line we're looking at, so they can follow.
     let publishTimer: ReturnType<typeof setTimeout> | null = null;
     const publishView = () => {
       if (publishTimer) return;
@@ -215,7 +197,7 @@ export default function Editor({ room, viewToken, dark }: Props) {
       tabsRef.current = list;
       setTabs(list);
       if (!list.some((t) => t.id === activeRef.current)) {
-        open(list[0].id); // the open file was deleted by someone
+        open(list[0].id);
       } else {
         const name = nameOf(activeRef.current);
         if (name !== lastName) {
@@ -228,11 +210,8 @@ export default function Editor({ room, viewToken, dark }: Props) {
     ymeta.observe(syncTabs);
     syncTabs();
 
-    // The first person into a room creates the first tab (named after the old language setting).
     provider.on("synced", () => {
-      if (!readOnly && ytabs.length === 0) {
-        ytabs.push([{ id: MAIN_ID, name: firstName() }]);
-      }
+      if (!readOnly && ytabs.length === 0) ytabs.push([{ id: MAIN_ID, name: firstName() }]);
     });
 
     let lastFollow = "";
@@ -341,8 +320,6 @@ export default function Editor({ room, viewToken, dark }: Props) {
       awareness.off("change", onAwareness);
       view.destroy();
       provider.destroy();
-      // y-partyserver's connect() is async and can open the socket after destroy() (React's
-      // dev double-mount does exactly this). Disconnect again once it has run.
       setTimeout(() => provider.disconnect(), 0);
       doc.destroy();
       activeRef.current = MAIN_ID;
@@ -363,16 +340,14 @@ export default function Editor({ room, viewToken, dark }: Props) {
     session.current?.view.requestMeasure();
   }, [zoom]);
 
-  useEffect(() => () => runner.current?.destroy(), []);
-
-  // ---- files (tabs) ----
+  // ---- tabs ----
 
   function replaceTab(id: string, next: FileTab) {
     const s = session.current;
     if (!s) return;
     const index = s.ytabs.toArray().findIndex((t) => t.id === id);
     s.doc.transact(() => {
-      if (index === -1) s.ytabs.push([next]); // old single-file room: first rename creates the tab
+      if (index === -1) s.ytabs.push([next]);
       else {
         s.ytabs.delete(index, 1);
         s.ytabs.insert(index, [next]);
@@ -422,20 +397,6 @@ export default function Editor({ room, viewToken, dark }: Props) {
     });
   }
 
-  function setLanguage(lang: Language) {
-    replaceTab(activeTab.id, { id: activeTab.id, name: withLanguage(activeTab.name, lang) });
-  }
-
-  // ---- toolbar actions ----
-
-  const code = () => session.current?.view.state.doc.toString() ?? "";
-
-  async function copyCode() {
-    await navigator.clipboard.writeText(code());
-    setCodeCopied(true);
-    setTimeout(() => setCodeCopied(false), 1500);
-  }
-
   function download() {
     const url = URL.createObjectURL(new Blob([code()], { type: "text/plain" }));
     const a = document.createElement("a");
@@ -454,244 +415,84 @@ export default function Editor({ room, viewToken, dark }: Props) {
     session.current?.provider.awareness.setLocalStateField("user", { ...user, colorLight: user.color + "33" });
   }
 
-  function toggleHand() {
-    session.current?.provider.awareness.setLocalStateField("hand", !hand);
-    setHand(!hand);
-  }
-
   function follow(id: number | null) {
     followingRef.current = id;
     setFollowing(id);
-    // Changing our own state fires the awareness handler, so we jump to them straight away.
     session.current?.provider.awareness.setLocalStateField("following", id);
   }
 
-  // ---- run ----
-
-  const addLine = useCallback((line: OutLine) => {
-    setLines((prev) => (prev.length >= MAX_LINES ? [...prev.slice(1), line] : [...prev, line]));
-  }, []);
-
-  const onRunEvent = useCallback(
-    (e: RunEvent) => {
-      if (e.type === "out") addLine({ stream: e.stream, text: e.text });
-      else if (e.type === "status") setRunStatus(e.text);
-      else if (e.type === "input") setWaiting({ prompt: e.prompt });
-      else if (e.type === "mode") setPyInteractive(e.interactive);
-      else if (e.type === "turtle") {
-        const view = getTurtle();
-        view.push(e.ops);
-        setTurtleOn(view);
-      } else if (e.type === "turtleWait") getTurtle().whenPending(e.pending).then(() => runner.current?.turtleReady());
-      else if (e.type === "turtleListen") getTurtle().focus();
-      else if (e.type === "turtleEvents") {
-        const view = getTurtle();
-        view.setListening(e.on);
-        setTurtleOn(view);
-      }
-      else {
-        setRunning(false);
-        setWaiting(null);
-        setRunStatus(e.stopped ? "Stopped." : null);
-      }
-    },
-    [addLine, getTurtle],
-  );
-
-  function run() {
-    const s = session.current;
-    if (!s || !kind) return;
-    const all = tabsRef.current.map((t) => ({ name: t.name, text: s.doc.getText(textKey(t.id)).toString() }));
-    const mine = code();
-    const rest = all.filter((f) => f.name !== activeTab.name);
-    setLines([]);
-    turtle.current?.reset();
-    setTurtleOn(null);
-    if (kind === "md") {
-      setRunStatus(null);
-      setPanel("preview");
-      import("./run/markdownPage").then(({ markdownPage }) =>
-        setPreview((p) => ({ html: markdownPage(mine), key: (p?.key ?? 0) + 1 })),
-      );
-      return;
-    }
-    if (kind === "html") {
-      setRunStatus(null);
-      setPreview((p) => ({ html: buildHtml(mine, rest), key: (p?.key ?? 0) + 1 }));
-      setPanel("preview");
-      return;
-    }
-    runner.current ??= new Runner(onRunEvent);
-    setWaiting(null);
-    setRunning(true);
-    setRunStatus("Running…");
-    setPanel("output");
-    runner.current.run(kind, mine, stdin, rest);
-  }
-  const runRef = useRef(run);
-  useEffect(() => {
-    runRef.current = run;
-  });
-
-  // Ctrl/Cmd + Enter runs the current file.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-        e.preventDefault();
-        runRef.current();
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, []);
-
-  // ---- explain ----
-
-  async function explainCode() {
-    const view = session.current?.view;
-    if (!view || !room) return;
-    const sel = view.state.selection.main;
-    const text = sel.empty ? view.state.doc.toString() : view.state.sliceDoc(sel.from, sel.to);
-    setPanel("explain");
-    if (!text.trim()) return setExplain({ text: "", busy: false, error: "There's no code to explain yet." });
-    setExplain({ text: "", busy: true, error: null });
-    try {
-      const res = await fetch(`${apiBase}/explain`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: text, language: languageOf(activeTab.name), file: activeTab.name }),
-      });
-      if (!res.ok || !res.body) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error ?? "Couldn't get an explanation");
-      }
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let all = "";
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        all += decoder.decode(value, { stream: true });
-        setExplain({ text: all, busy: true, error: null });
-      }
-      setExplain({ text: all, busy: false, error: all ? null : "The AI returned nothing. Try again." });
-    } catch (err) {
-      setExplain({ text: "", busy: false, error: err instanceof Error ? err.message : "Couldn't get an explanation" });
-    }
-  }
-
-  const followed = others.find((o) => o.id === following);
-
   return (
     <>
-      <div className="toolbar">
-        <select
-          value={languageOf(activeTab.name)}
-          onChange={(e) => setLanguage(e.target.value as Language)}
-          disabled={readOnly}
-          aria-label="Language"
-        >
-          {LANGUAGES.map((name) => (
-            <option key={name}>{name}</option>
-          ))}
-        </select>
-        {kind &&
-          (running || turtleBusy ? (
-            <button
-              className="btn small stop"
-              onClick={() => {
-                runner.current?.stop();
-                turtle.current?.stop();
-              }}
-            >
-              ■ Stop
-            </button>
-          ) : (
-            <button className="btn small run" onClick={run} title={`${kind === "md" ? "Show formatted" : "Run this file"} (Ctrl/Cmd + Enter)`}>
-              {kind === "md" ? "▶ Preview" : "▶ Run"}
-            </button>
-          ))}
-        <div className="room-secondary">
-          <span className="zoom">
-            <button className="btn small" onClick={() => setZoom((z) => Math.max(ZOOM_MIN, z - zoomStep(z - 1)))} disabled={zoom <= ZOOM_MIN} title="Smaller text" aria-label="Smaller text">A−</button>
-            <button className="btn small" onClick={() => setZoom((z) => Math.min(ZOOM_MAX, z + zoomStep(z)))} disabled={zoom >= ZOOM_MAX} title="Bigger text" aria-label="Bigger text">A+</button>
-          </span>
-          <button className="btn small" onClick={copyCode}>{codeCopied ? "Copied ✓" : "Copy code"}</button>
-          <button className="btn small" onClick={download} title={`Download ${activeTab.name}`}>Download</button>
-          {!readOnly && <button className="btn small" onClick={() => setHistoryDoc(session.current?.doc ?? null)}>History</button>}
-          {!readOnly && <button className="btn small" onClick={explainCode} disabled={explain?.busy}>Explain</button>}
-          <button className={`btn small${hand ? " on" : ""}`} onClick={toggleHand} aria-pressed={hand} title={hand ? "Lower hand" : "Raise hand"} aria-label={hand ? "Lower hand" : "Raise hand"}>
-            ✋{hand ? " Lower" : ""}
-          </button>
-        </div>
-        <span className={`status ${status}`}>{status}</span>
-        {readOnly && <span className="chip">View only</span>}
-        {followed && (
-          <button className="chip" onClick={() => follow(null)} title="Stop following">
-            Following {followed.name} ✕
-          </button>
-        )}
-        {notice && (
-          <button className="notice" onClick={() => setNotice(null)} title="Dismiss">
-            {notice} ✕
-          </button>
-        )}
-        <ul className="people">
-          <li>
-            <button className="person" onClick={rename} title="Rename yourself">
-              <span className="dot" style={{ background: me.color }} />
-              {hand && "✋ "}
-              {me.name} (you)
-            </button>
-          </li>
-          {others.map((u) => (
-            <li key={u.id} className="person">
-              <button
-                className={`person-btn${following === u.id ? " on" : ""}`}
-                onClick={() => follow(following === u.id ? null : u.id)}
-                title={following === u.id ? `Stop following ${u.name}` : `Follow ${u.name}'s screen`}
-              >
-                <span className="dot" style={{ background: u.color }} />
-                {u.hand && "✋ "}
-                {u.name}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </div>
-      <Tabs
-        tabs={shownTabs}
-        active={activeTab.id}
+      <Toolbar
+        activeTab={activeTab}
         readOnly={readOnly}
-        onOpen={(id) => session.current?.open(id)}
-        onAdd={addTab}
-        onRename={renameTab}
-        onDelete={deleteTab}
+        kind={runner.kind}
+        running={runner.running}
+        turtleBusy={runner.turtleBusy}
+        zoom={zoom}
+        setZoom={setZoom}
+        codeCopied={codeCopied}
+        explainBusy={!!explain?.busy}
+        hand={hand}
+        status={status}
+        notice={notice}
+        onDismissNotice={() => setNotice(null)}
+        me={me}
+        others={others}
+        following={following}
+        onLanguage={(lang) => replaceTab(activeTab.id, { id: activeTab.id, name: withLanguage(activeTab.name, lang) })}
+        onRun={runner.run}
+        onStop={runner.stop}
+        onCopy={async () => {
+          await navigator.clipboard.writeText(code());
+          setCodeCopied(true);
+          setTimeout(() => setCodeCopied(false), 1500);
+        }}
+        onDownload={download}
+        onHistory={() => setHistoryDoc(session.current?.doc ?? null)}
+        onExplain={() => {
+          const view = session.current?.view;
+          if (!view) return;
+          const sel = view.state.selection.main;
+          const text = sel.empty ? view.state.doc.toString() : view.state.sliceDoc(sel.from, sel.to);
+          explainCode(text, activeTab.name);
+        }}
+        onToggleHand={() => {
+          session.current?.provider.awareness.setLocalStateField("hand", !hand);
+          setHand(!hand);
+        }}
+        onRename={rename}
+        onFollow={follow}
       />
       <div className="workspace">
         <div className="main">
+          <Tabs
+            tabs={shownTabs}
+            active={activeTab.id}
+            readOnly={readOnly}
+            onOpen={(id) => session.current?.open(id)}
+            onAdd={addTab}
+            onRename={renameTab}
+            onDelete={deleteTab}
+          />
           <div ref={host} className="editor" style={{ fontSize: zoom }} />
           {panel && (
             <BottomPanel
               tab={panel}
               onTab={setPanel}
               onClose={() => setPanel(null)}
-              lines={lines}
-              status={runStatus}
-              stdin={stdin}
-              showAnswers={kind === "js" || (kind === "py" && pyInteractive === false)}
-              waiting={waiting}
-              onAnswer={(text) => {
-                addLine({ stream: "input", text: (waiting?.prompt ?? "") + text });
-                setWaiting(null);
-                runner.current?.sendInput(text);
-              }}
-              setStdin={setStdin}
-              preview={preview}
-              onPreviewLog={addLine}
+              lines={runner.lines}
+              status={runner.runStatus}
+              stdin={runner.stdin}
+              showAnswers={runner.kind === "js" || (runner.kind === "py" && runner.pyInteractive === false)}
+              waiting={runner.waiting}
+              onAnswer={runner.answer}
+              setStdin={runner.setStdin}
+              preview={runner.preview}
+              onPreviewLog={runner.addLine}
               explain={explain}
               canExplain={!readOnly}
-              turtle={turtleOn}
+              turtle={runner.turtleOn}
             />
           )}
         </div>
