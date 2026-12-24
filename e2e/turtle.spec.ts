@@ -260,7 +260,7 @@ test("playground: multi-file import, pygame image asset and username/PIN cloud s
   });
   await expect(pageA.locator(".py-asset-chip", { hasText: "hero.png" })).toBeVisible();
 
-  // Write a Pygame program in main.py that imports helpers.py and loads hero.png.
+  // Write a Pygame program in main.py that imports helpers.py, scales hero.png as a full background, and loads music.
   await pageA.getByRole("tab", { name: "main.py" }).click();
   await pageA.locator(".py-editor .cm-content").click();
   await pageA.keyboard.press("ControlOrMeta+a");
@@ -269,11 +269,12 @@ test("playground: multi-file import, pygame image asset and username/PIN cloud s
       "import pygame, helpers",
       "pygame.init()",
       "screen = pygame.display.set_mode((200, 120))",
-      'img = pygame.image.load("hero.png")',
-      "screen.fill((20, 24, 34))",
-      "screen.blit(img, (10, 10))",
+      'bg = pygame.image.load("images/hero.png")',
+      "orig = bg.get_size()",
+      "bg = pygame.transform.scale(bg, (200, 120))",
+      "screen.blit(bg, (0, 0))",
       "pygame.display.flip()",
-      'print("SPRITE", img.get_size(), helpers.SCORE_BOOST)',
+      'print("SPRITE", orig, helpers.SCORE_BOOST)',
       "pygame.quit()",
     ].join("\n"),
   );
@@ -282,6 +283,15 @@ test("playground: multi-file import, pygame image asset and username/PIN cloud s
   await expect(pageA.locator(".pg-stage")).toBeVisible({ timeout: 180_000 });
   await expect(pageA.locator(".py-output")).toContainText("SPRITE (24, 16) 7", { timeout: 30_000 });
   await expect(pageA.locator(".py-output")).not.toContainText(/Error|Traceback/);
+  // Verify the scaled purple (#7c5cff -> rgb 124, 92, 255) background actually painted onto the canvas.
+  await expect
+    .poll(async () =>
+      pageA.locator(".pg-stage canvas").evaluate((c: HTMLCanvasElement) => {
+        const px = c.getContext("2d")!.getImageData(150, 80, 1, 1).data;
+        return [px[0], px[1], px[2]];
+      }),
+    )
+    .toEqual([124, 92, 255]);
 
   // Save to cloud with username + PIN.
   await pageA.getByRole("button", { name: /Sign in/ }).click();

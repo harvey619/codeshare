@@ -69,7 +69,10 @@ export function useRunPanel({ activeTab, getCode, getAllFiles, setPanel }: Param
         getPg().loadImage(e.id, e.b64, e.mime);
       } else if (e.type === "pgSound") {
         getPg().playSound(e.b64, e.mime, e.vol);
+      } else if (e.type === "pgMusic") {
+        getPg().music(e.cmd, e.data);
       } else {
+        if (e.stopped) pg.current?.stopAudio();
         setRunning(false);
         setWaiting(null);
         setRunStatus(e.stopped ? "Stopped." : null);
@@ -113,6 +116,7 @@ export function useRunPanel({ activeTab, getCode, getAllFiles, setPanel }: Param
   function stop() {
     runner.current?.stop();
     turtle.current?.stop();
+    pg.current?.stopAudio();
   }
 
   function answer(text: string) {

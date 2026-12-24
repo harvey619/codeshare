@@ -32,6 +32,7 @@ export type RunEvent =
   | { type: "pg"; ops: unknown[][] }
   | { type: "pgImage"; id: number; b64: string; mime: string }
   | { type: "pgSound"; b64: string; mime: string; vol: number }
+  | { type: "pgMusic"; cmd: string; data: { b64?: string; mime?: string; loop?: boolean; vol?: number } }
   /** Whether this browser can pause Python for input() (JSPI), sent once Python is loaded. */
   | { type: "mode"; interactive: boolean }
   | { type: "done"; stopped?: boolean };
@@ -89,6 +90,7 @@ self.pgSend = (json) => postMessage({ type: "pg", ops: JSON.parse(json) });
 self.pgNote = (text) => postMessage({ type: "out", stream: "info", text });
 self.pgLoadImage = (id, b64, mime) => postMessage({ type: "pgImage", id, b64, mime });
 self.pgPlaySound = (b64, mime, vol) => postMessage({ type: "pgSound", b64, mime, vol });
+self.pgMusic = (cmd, json) => postMessage({ type: "pgMusic", cmd, data: JSON.parse(json || "{}") });
 self.pgTakeEvents = () => { const s = JSON.stringify(pgEvents); pgEvents = []; return s; };
 self.pgTick = (ms) => new Promise((resolve) => {
   const t = setTimeout(() => { pgWake = null; resolve(); }, Math.max(0, ms));

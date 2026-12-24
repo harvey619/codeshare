@@ -13,6 +13,8 @@ export class PygameView {
   private h = 480;
   private onInput: (ev: PygameInput) => void;
   private audioCtx: AudioContext | null = null;
+  private musicEl: HTMLAudioElement | null = null;
+  private chain: Promise<void> = Promise.resolve();
   title = "";
 
   constructor(onInput: (ev: PygameInput) => void = () => {}) {
@@ -73,22 +75,61 @@ export class PygameView {
   }
 
   reset() {
+    this.stopAudio();
+    this.chain = Promise.resolve();
     this.init(640, 480);
+  }
+
+  stopAudio() {
+    if (this.musicEl) {
+      this.musicEl.pause();
+      this.musicEl.currentTime = 0;
+    }
   }
 
   focus() {
     this.stage.focus({ preventScroll: true });
   }
 
+  /** Decode image in strict FIFO order so subsequent scale/rotate/blit ops wait for it. */
   loadImage(id: number, base64: string, mime: string) {
-    const img = new Image();
-    img.onload = () => {
-      const c = this.surfaces.get(id) ?? this.makeSurface(id, img.naturalWidth, img.naturalHeight);
-      c.width = img.naturalWidth || c.width;
-      c.height = img.naturalHeight || c.height;
-      c.getContext("2d")!.drawImage(img, 0, 0);
-    };
-    img.src = `data:${mime};base64,${base64}`;
+    this.chain = this.chain.then(
+      () =>
+        new Promise<void>((resolve) => {
+          const img = new Image();
+          img.onload = () => {
+            const c = this.surfaces.get(id) ?? this.makeSurface(id, img.naturalWidth, img.naturalHeight);
+            c.width = img.naturalWidth || c.width;
+            c.height = img.naturalHeight || c.height;
+            c.getContext("2d")!.drawImage(img, 0, 0);
+            resolve();
+          };
+          img.onerror = () => resolve();
+          img.src = `data:${mime};base64,${base64}`;
+        }),
+    );
+  }
+
+  music(cmd: string, data: { b64?: string; mime?: string; loop?: boolean; vol?: number }) {
+    if (cmd === "load" && data.b64) {
+      this.stopAudio();
+      const el = new Audio(`data:${data.mime ?? "audio/mpeg"};base64,${data.b64}`);
+      el.volume = data.vol ?? 1;
+      this.musicEl = el;
+    } else if (cmd === "play" && this.musicEl) {
+      this.musicEl.loop = Boolean(data.loop);
+      if (typeof data.vol === "number") this.musicEl.volume = data.vol;
+      this.musicEl.currentTime = 0;
+      this.musicEl.play().catch(() => {});
+    } else if (cmd === "stop") {
+      this.stopAudio();
+    } else if (cmd === "pause" && this.musicEl) {
+      this.musicEl.pause();
+    } else if (cmd === "unpause" && this.musicEl) {
+      this.musicEl.play().catch(() => {});
+    } else if (cmd === "vol" && this.musicEl && typeof data.vol === "number") {
+      this.musicEl.volume = data.vol;
+    }
   }
 
   playSound(base64: string, mime: string, volume: number) {
@@ -117,6 +158,10 @@ export class PygameView {
   }
 
   push(ops: unknown[][]) {
+    this.chain = this.chain.then(() => this.applyOps(ops));
+  }
+
+  private applyOps(ops: unknown[][]) {
     for (const op of ops) {
       const kind = op[0] as string;
       if (kind === "init") {

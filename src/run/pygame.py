@@ -12,7 +12,7 @@ import types
 
 try:
     from pyodide.ffi import can_run_sync, run_sync
-    from js import pgSend, pgTick, pgTakeEvents, pgLoadImage, pgPlaySound, pgNote
+    from js import pgSend, pgTick, pgTakeEvents, pgLoadImage, pgPlaySound, pgMusic, pgNote
     _IN_BROWSER = True
 except Exception:
     _IN_BROWSER = False
@@ -23,6 +23,7 @@ except Exception:
     def pgTakeEvents(): return "[]"
     def pgLoadImage(sid, b64, mime): pass
     def pgPlaySound(b64, mime, vol): pass
+    def pgMusic(cmd, data): pass
     def pgNote(msg): pass
 
 # ---- Constants ----
@@ -550,8 +551,17 @@ def _sniff_image_dims(data):
             i += 2 + max(2, length)
     return 64, 64, "image/png"
 
+def _resolve_asset(path):
+    p = str(path)
+    if os.path.exists(p):
+        return p
+    base = os.path.basename(p)
+    if base and os.path.exists(base):
+        return base
+    return p
+
 def _image_load(path):
-    with open(path, "rb") as f:
+    with open(_resolve_asset(path), "rb") as f:
         data = f.read()
     w, h, mime = _sniff_image_dims(data)
     sid = _alloc_id()
@@ -713,24 +723,78 @@ time.wait = _delay
 # ---- mixer ----
 mixer = types.ModuleType("pygame.mixer")
 
+def _audio_mime(path):
+    ext = os.path.splitext(str(path))[1].lower()
+    return {".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".wav": "audio/wav", ".m4a": "audio/mp4"}.get(ext, "audio/mpeg")
+
 class _Sound:
     def __init__(self, path):
         self._vol = 1.0
-        ext = os.path.splitext(str(path))[1].lower()
-        self._mime = {".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".wav": "audio/wav"}.get(ext, "audio/wav")
-        with open(path, "rb") as f:
+        resolved = _resolve_asset(path)
+        self._mime = _audio_mime(resolved)
+        with open(resolved, "rb") as f:
             self._b64 = base64.b64encode(f.read()).decode("ascii")
 
     def set_volume(self, v):
         self._vol = max(0.0, min(1.0, float(v)))
 
+    def get_volume(self):
+        return self._vol
+
     def play(self, loops=0):
         pgPlaySound(self._b64, self._mime, self._vol)
 
+    def stop(self):
+        pass
+
+class _Music:
+    def __init__(self):
+        self._loaded = False
+        self._playing = False
+        self._vol = 1.0
+
+    def load(self, path):
+        resolved = _resolve_asset(path)
+        mime = _audio_mime(resolved)
+        with open(resolved, "rb") as f:
+            b64 = base64.b64encode(f.read()).decode("ascii")
+        self._loaded = True
+        self._playing = False
+        pgMusic("load", json.dumps({"b64": b64, "mime": mime, "vol": self._vol}))
+
+    def play(self, loops=0, start=0.0):
+        if not self._loaded:
+            return
+        self._playing = True
+        pgMusic("play", json.dumps({"loop": loops == -1 or loops > 0, "vol": self._vol}))
+
+    def stop(self):
+        self._playing = False
+        pgMusic("stop", "{}")
+
+    def pause(self):
+        self._playing = False
+        pgMusic("pause", "{}")
+
+    def unpause(self):
+        if self._loaded:
+            self._playing = True
+            pgMusic("unpause", "{}")
+
+    def set_volume(self, v):
+        self._vol = max(0.0, min(1.0, float(v)))
+        pgMusic("vol", json.dumps({"vol": self._vol}))
+
+    def get_volume(self):
+        return self._vol
+
+    def get_busy(self):
+        return self._playing
+
 mixer.init = lambda *a, **kw: None
-mixer.quit = lambda: None
+mixer.quit = lambda: pgMusic("stop", "{}")
 mixer.Sound = _Sound
-mixer.music = types.SimpleNamespace(load=lambda p: None, play=lambda *a, **kw: None, stop=lambda: None, set_volume=lambda v: None)
+mixer.music = _Music()
 
 
 # ---- sprite ----
