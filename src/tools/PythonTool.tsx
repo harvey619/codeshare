@@ -7,7 +7,7 @@ import { python } from "@codemirror/lang-python";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { Runner, type OutLine, type RunEvent } from "../run/runner";
 import { downloadBlob, useStored } from "./util";
-import { openCodeInRoom } from "./handoff";
+import { openCodeInRoom, takeHandoffPythonProject } from "./handoff";
 import Output from "../run/Output";
 import TurtleStage from "../run/TurtleStage";
 import { TurtleView } from "../run/turtleView";
@@ -93,17 +93,54 @@ export default function PythonTool() {
   const [pgOn, setPgOn] = useState<PygameView | null>(null);
   const getPg = useCallback(() => (pg.current ??= new PygameView((ev) => runner.current?.pgEvent(ev))), []);
 
+  const langComp = useRef(new Compartment());
+  const themeComp = useRef(new Compartment());
+
+  const switchTab = useCallback((name: string, nextFiles?: PyTextFile[]) => {
+    const list = nextFiles ?? filesRef.current;
+    const target = list.find((f) => f.name === name) ?? list[0];
+    if (!target) return;
+    activeRef.current = target.name;
+    setActive(target.name);
+    const editor = view.current;
+    if (editor) {
+      editor.dispatch({
+        changes: { from: 0, to: editor.state.doc.length, insert: target.content },
+        effects: langComp.current.reconfigure(target.name.endsWith(".py") ? python() : []),
+      });
+    }
+  }, []);
+
   // Persist text files locally on every change.
   useEffect(() => {
     saveLocalTextProject(files, active);
   }, [files, active]);
 
-  // Load persisted binary assets from IndexedDB once.
+  // Load persisted binary assets from IndexedDB once (or a handed-off project from /admin).
   useEffect(() => {
-    loadLocalAssets().then((loaded) => {
-      if (loaded.length > 0) setAssets(loaded);
+    let activeLoad = true;
+    takeHandoffPythonProject().then((proj) => {
+      if (!activeLoad) return;
+      if (proj && proj.files.length > 0) {
+        const nextAssets = proj.assets.map((a) => ({ name: a.name, mime: a.mime, bytes: new Uint8Array(a.bytes) }));
+        setFiles(proj.files);
+        setAssets(nextAssets);
+        saveLocalAssets(nextAssets);
+        switchTab(proj.files[0].name, proj.files);
+        if (proj.label) {
+          setCloudNote(`Inspecting ${proj.label} (local copy)`);
+          setTimeout(() => setCloudNote(null), 5000);
+        }
+        return;
+      }
+      loadLocalAssets().then((loaded) => {
+        if (activeLoad && loaded.length > 0) setAssets(loaded);
+      });
     });
-  }, []);
+    return () => {
+      activeLoad = false;
+    };
+  }, [switchTab]);
 
   const updateAssets = useCallback((next: PyAsset[]) => {
     setAssets(next);
@@ -119,9 +156,6 @@ export default function PythonTool() {
     [assets],
   );
   useEffect(() => () => assetUrls.forEach((u) => u && URL.revokeObjectURL(u)), [assetUrls]);
-
-  const langComp = useRef(new Compartment());
-  const themeComp = useRef(new Compartment());
 
   useEffect(() => {
     const isDark = () => document.documentElement.dataset.theme !== "light";
@@ -161,21 +195,6 @@ export default function PythonTool() {
   useEffect(() => {
     view.current?.requestMeasure();
   }, [zoom]);
-
-  const switchTab = useCallback((name: string, nextFiles?: PyTextFile[]) => {
-    const list = nextFiles ?? filesRef.current;
-    const target = list.find((f) => f.name === name) ?? list[0];
-    if (!target) return;
-    activeRef.current = target.name;
-    setActive(target.name);
-    const editor = view.current;
-    if (editor) {
-      editor.dispatch({
-        changes: { from: 0, to: editor.state.doc.length, insert: target.content },
-        effects: langComp.current.reconfigure(target.name.endsWith(".py") ? python() : []),
-      });
-    }
-  }, []);
 
   const onEvent = useCallback(
     (e: RunEvent) => {

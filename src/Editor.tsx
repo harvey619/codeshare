@@ -30,7 +30,7 @@ import { collectRoomFiles, useRunPanel } from "./room/useRunPanel";
 import { useExplain } from "./room/useExplain";
 import { formatLineHash, parseLineHash } from "./room/lineLink";
 import { buildZip } from "./room/zip";
-import { takeRoomSeed } from "./tools/handoff";
+import { openProjectInRoom, takeRoomSeed } from "./tools/handoff";
 
 const LANG_EXT: Record<Language, () => Extension> = {
   Markdown: () => markdown(),
@@ -262,11 +262,14 @@ export default function Editor({ room, viewToken, dark }: Props) {
       syncMeta();
       const seed = room ? takeRoomSeed(room) : null;
       if (!readOnly && !lockedRef.current && ytabs.length === 0) {
-        if (seed) {
+        if (seed && seed.length > 0) {
           doc.transact(() => {
-            ytabs.push([{ id: MAIN_ID, name: seed.fileName }]);
-            const text = doc.getText(textKey(MAIN_ID));
-            if (text.length === 0 && seed.code) text.insert(0, seed.code);
+            seed.forEach((f, idx) => {
+              const id = idx === 0 ? MAIN_ID : Math.random().toString(36).slice(2, 10);
+              ytabs.push([{ id, name: f.name }]);
+              const text = doc.getText(textKey(id));
+              if (text.length === 0 && f.content) text.insert(0, f.content);
+            });
           });
         } else {
           ytabs.push([{ id: MAIN_ID, name: firstName() }]);
@@ -544,6 +547,13 @@ export default function Editor({ room, viewToken, dark }: Props) {
     session.current?.provider.awareness.setLocalStateField("following", id);
   }
 
+  function forkRoom() {
+    const s = session.current;
+    if (!s) return;
+    const all = collectRoomFiles(s.doc, shownTabs).map((f) => ({ name: f.name, content: f.text }));
+    openProjectInRoom(all);
+  }
+
   return (
     <>
       <Toolbar
@@ -578,6 +588,7 @@ export default function Editor({ room, viewToken, dark }: Props) {
         onLinkLine={linkLine}
         onDownload={download}
         onDownloadZip={downloadZip}
+        onFork={forkRoom}
         onHistory={() => setHistoryDoc(session.current?.doc ?? null)}
         onExplain={() => {
           const view = session.current?.view;

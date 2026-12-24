@@ -404,3 +404,18 @@ test("python playground syncs CodeMirror gutter when theme toggles", async ({ pa
     .poll(() => page.locator(".cm-gutters").evaluate((el) => getComputedStyle(el).backgroundColor))
     .not.toBe(before);
 });
+
+test("fork room copies all tabs into a new editable room", async ({ page }) => {
+  const room = newRoom();
+  await openRoom(page, room);
+  await type(page, "starter lesson code");
+  page.once("dialog", (d) => d.accept("extra.py"));
+  await page.getByRole("button", { name: "New file" }).click();
+  await type(page, "print('forked')");
+
+  await page.getByRole("button", { name: "Make a copy" }).click();
+  await expect(page).not.toHaveURL(new RegExp(`${room}$`), { timeout: 10_000 });
+  await expect(page.locator(".status")).toHaveText("live");
+  await expect(page.getByRole("tab", { name: "extra.py" })).toBeVisible();
+  await expect(page.locator(".cm-content")).toContainText("starter lesson code");
+});

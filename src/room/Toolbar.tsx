@@ -36,6 +36,7 @@ type Props = {
   onLinkLine: () => void;
   onDownload: () => void;
   onDownloadZip: () => void;
+  onFork: () => void;
   onHistory: () => void;
   onExplain: () => void;
   onToggleHand: () => void;
@@ -108,6 +109,9 @@ export default function Toolbar(p: Props) {
             Save .zip
           </button>
         )}
+        <button className="btn small" onClick={p.onFork} title="Copy all files into your own new editable room">
+          Make a copy
+        </button>
         {!effectiveReadOnly && <button className="btn small" onClick={p.onHistory}>History</button>}
         {!effectiveReadOnly && <button className="btn small" onClick={p.onExplain} disabled={p.explainBusy}>Explain</button>}
         <button
@@ -138,6 +142,11 @@ export default function Toolbar(p: Props) {
       <span className={`status ${p.status}`}>{p.status}</span>
       {p.readOnly && <span className="chip">View only</span>}
       {!p.readOnly && p.locked && <span className="chip locked">Locked</span>}
+      {(p.readOnly || p.locked) && (
+        <button className="chip live-cta" onClick={p.onFork} title="Fork all files into your own editable room">
+          Make my own copy →
+        </button>
+      )}
       {presenter && (
         <button className="chip live-cta" onClick={() => p.onFollow(presenter.id)} title={`Follow ${presenter.name}'s screen`}>
           Follow {presenter.name} →

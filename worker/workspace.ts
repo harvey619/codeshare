@@ -117,10 +117,26 @@ export class Workspace extends DurableObject<Env> {
     const username = request.headers.get("x-codeshare-user") ?? "";
 
     // Teacher admin routes (never publicly reachable).
-    const admin = url.pathname.match(/^\/internal\/admin\/(reset-pin|delete)$/);
+    const admin = url.pathname.match(/^\/internal\/admin\/(inspect|reset-pin|delete)$/);
     if (admin) {
       if (!this.env.ADMIN_TOKEN || request.headers.get("x-codeshare-admin") !== this.env.ADMIN_TOKEN) {
         return json({ error: "forbidden" }, 403);
+      }
+      if (admin[1] === "inspect") {
+        const auth = this.getAuth();
+        const files = this.ctx.storage.sql
+          .exec("SELECT name, content FROM files ORDER BY name")
+          .toArray()
+          .map((r) => ({ name: r.name as string, content: r.content as string }));
+        const assets = this.ctx.storage.sql
+          .exec("SELECT name, mime, bytes FROM assets ORDER BY name")
+          .toArray()
+          .map((r) => ({
+            name: r.name as string,
+            mime: r.mime as string,
+            b64: bytesToBase64(new Uint8Array(r.bytes as ArrayBuffer)),
+          }));
+        return json({ username, files, assets, updatedAt: auth?.updated_at ?? null }, 200);
       }
       if (admin[1] === "reset-pin") {
         const auth = this.getAuth();

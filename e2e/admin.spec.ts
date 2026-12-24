@@ -209,3 +209,31 @@ test("admin can pin and lock a room live", async ({ browser }) => {
   await row.getByRole("button", { name: "Delete" }).click();
   await expect(row).toHaveCount(0, { timeout: 20_000 });
 });
+
+test("admin can inspect a student's saved Python playground without their PIN", async ({ browser, request }) => {
+  const token = adminToken();
+  test.skip(!token, "no admin token available");
+  const user = `adm${Date.now().toString(36).slice(-6)}`;
+
+  const save = await request.post(`/api/playground/${user}/save`, {
+    data: { pin: "2468", files: [{ name: "main.py", content: 'print("from student")' }], assets: [] },
+  });
+  expect(save.status()).toBe(200);
+
+  const admin = await (await browser.newContext()).newPage();
+  await admin.goto("/admin");
+  await admin.getByLabel("Admin token").fill(token!);
+  await admin.getByRole("button", { name: "Open dashboard" }).click();
+
+  const row = admin.locator("tr", { hasText: user });
+  await expect(row).toBeVisible({ timeout: 20_000 });
+  await row.getByRole("button", { name: "View code" }).click();
+  const dlg = admin.getByRole("dialog", { name: `Student project ${user}` });
+  await expect(dlg).toContainText('print("from student")');
+  await dlg.getByRole("button", { name: "Close" }).click();
+
+  // Clean up test workspace.
+  admin.once("dialog", (d) => d.accept());
+  await row.getByRole("button", { name: "Delete" }).click();
+  await expect(row).toHaveCount(0, { timeout: 10_000 });
+});

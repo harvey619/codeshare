@@ -21,7 +21,7 @@ async function png(page: Page, w: number, h: number, colour = "#7c5cff") {
 
 test("tools index: search, categories and favourites", async ({ page }) => {
   await page.goto("/tools");
-  await expect(page.locator(".tool-card")).toHaveCount(19);
+  await expect(page.locator(".tool-card")).toHaveCount(20);
   await page.getByLabel("Search tools").fill("pdf");
   await expect(page.locator(".tool-card strong")).toHaveText(["Markdown to PDF", "PDF tools"]);
   await page.getByLabel("Search tools").fill("");
@@ -254,4 +254,30 @@ test("tool upgrades: regex replace, JSON tree, diff split, QR wifi and stopwatch
   await page.goto("/tools/picker");
   await page.getByRole("button", { name: "Stopwatch" }).click();
   await expect(page.locator(".timer")).toHaveText("0:00");
+});
+
+test("web playground: live preview, device frames, console, templates and open in room", async ({ page }) => {
+  await page.goto("/tools/web");
+  const frame = page.frameLocator('iframe[title="Web preview"]');
+  await expect(frame.locator("h1")).toContainText("Ship live.");
+
+  // Switch viewport to Phone 390 and verify framed device bezel appears.
+  await page.getByRole("button", { name: "390" }).click();
+  await expect(page.locator(".web-device-meta")).toHaveText("390 × 680");
+
+  // Console captures output from the preview iframe.
+  await page.getByRole("button", { name: /Console/ }).click();
+  await expect(page.getByLabel("Console output")).toContainText("Orbit Telemetry HUD online");
+
+  // Switch to Blank template and edit HTML live.
+  await page.getByRole("button", { name: /Templates/ }).click();
+  await page.getByRole("button", { name: /Blank HTML5/ }).click();
+  await expect(frame.locator("h1")).toHaveText("Hello, web!");
+
+  // Open in room forks all 3 tabs (index.html, style.css, script.js) into a new live room.
+  await page.getByRole("button", { name: /Open in room/ }).click();
+  await expect(page.locator(".status")).toHaveText("live", { timeout: 10_000 });
+  await expect(page.getByRole("tab", { name: "index.html" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "style.css" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "script.js" })).toBeVisible();
 });

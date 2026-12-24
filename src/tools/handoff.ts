@@ -1,9 +1,16 @@
-// Pass files/images between tools or send code straight into a new live Code Room.
+// Pass files/images between tools or send multi-file projects straight into a new live Code Room or Python Playground.
 import { randomRoomName } from "../../shared/limits";
 
 const DB = "codeshare-handoff";
 const STORE = "blobs";
 const ROOM_SEED_KEY = "codeshare.roomSeed";
+
+export type SeedFile = { name: string; content: string };
+export type HandoffPyProject = {
+  label?: string;
+  files: SeedFile[];
+  assets: { name: string; mime: string; bytes: ArrayBuffer }[];
+};
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -53,27 +60,73 @@ export async function takeHandoffImage(slug: "crop" | "image" | "bg"): Promise<F
   }
 }
 
-/** Open a brand-new live Code Room seeded with a file from a tool (e.g. Python Playground or Markdown). */
-export function openCodeInRoom(fileName: string, code: string) {
-  const room = randomRoomName();
+/** Stage a multi-file Python project (e.g. from /admin inspect) and open it in /tools/python. */
+export async function sendProjectToPython(project: HandoffPyProject, newTab = false) {
   try {
-    sessionStorage.setItem(ROOM_SEED_KEY, JSON.stringify({ room, fileName, code, at: Date.now() }));
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE, "readwrite");
+      tx.objectStore(STORE).put({ ...project, at: Date.now() }, "python-project");
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // IndexedDB unavailable
+  }
+  if (newTab) window.open("/tools/python", "_blank", "noopener");
+  else location.href = "/tools/python";
+}
+
+export async function takeHandoffPythonProject(): Promise<HandoffPyProject | null> {
+  try {
+    const db = await openDb();
+    const record = await new Promise<(HandoffPyProject & { at: number }) | undefined>((resolve, reject) => {
+      const tx = db.transaction(STORE, "readwrite");
+      const store = tx.objectStore(STORE);
+      const get = store.get("python-project");
+      get.onsuccess = () => {
+        store.delete("python-project");
+        resolve(get.result as (HandoffPyProject & { at: number }) | undefined);
+      };
+      get.onerror = () => reject(get.error);
+    });
+    db.close();
+    if (!record || Date.now() - record.at > 5 * 60_000) return null;
+    return { label: record.label, files: record.files, assets: record.assets };
+  } catch {
+    return null;
+  }
+}
+
+/** Open a brand-new live Code Room seeded with one or more files (used by Fork Room and /tools). */
+export function openProjectInRoom(files: SeedFile[]) {
+  const room = randomRoomName();
+  const safe = files.length ? files : [{ name: "notes.md", content: "" }];
+  try {
+    sessionStorage.setItem(ROOM_SEED_KEY, JSON.stringify({ room, files: safe, at: Date.now() }));
   } catch {
     // storage disabled
   }
   location.href = `/${room}`;
 }
 
+export function openCodeInRoom(fileName: string, code: string) {
+  openProjectInRoom([{ name: fileName, content: code }]);
+}
+
 /** Consume any pending seed for this room (only within 2 minutes of creation). */
-export function takeRoomSeed(room: string): { fileName: string; code: string } | null {
+export function takeRoomSeed(room: string): SeedFile[] | null {
   try {
     const raw = sessionStorage.getItem(ROOM_SEED_KEY);
     if (!raw) return null;
-    const data = JSON.parse(raw) as { room?: string; fileName?: string; code?: string; at?: number };
-    if (data.room !== room || !data.fileName || typeof data.code !== "string") return null;
+    const data = JSON.parse(raw) as { room?: string; files?: SeedFile[]; fileName?: string; code?: string; at?: number };
+    if (data.room !== room) return null;
     sessionStorage.removeItem(ROOM_SEED_KEY);
     if (!data.at || Date.now() - data.at > 2 * 60_000) return null;
-    return { fileName: data.fileName, code: data.code };
+    if (Array.isArray(data.files) && data.files.length > 0) return data.files;
+    if (data.fileName && typeof data.code === "string") return [{ name: data.fileName, content: data.code }];
+    return null;
   } catch {
     return null;
   }

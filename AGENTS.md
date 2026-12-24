@@ -10,7 +10,7 @@ Project guide for coding agents working on **codeshare** (`harveycodes.com`).
   - `Directory` (`worker/directory.ts`): singleton Durable Object tracking rooms for `/admin`, `/go/<slug>` short links, and site/network upload quotas.
   - Pure unit-testable room & quota logic lives in `worker/roomLogic.ts` and `worker/guard.ts`.
 - **Shared rules & limits:** `shared/limits.ts`, `shared/files.ts`, `shared/links.ts`. Never hard-code limits outside `shared/limits.ts`.
-- **Tools:** `src/tools/` — 19 lazy-loaded browser-only classroom & developer tools under `/tools`.
+- **Tools:** `src/tools/` — 20 lazy-loaded browser-only classroom & developer tools under `/tools`.
 
 ## Hard constraints
 

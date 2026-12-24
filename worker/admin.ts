@@ -32,6 +32,16 @@ export async function handleAdmin(request: Request, env: Env, path: string) {
     return json({ rooms, workspaces, totals }, 200);
   }
 
+  const wsInspect = path.match(/^\/api\/admin\/workspaces\/([^/]+)$/);
+  if (wsInspect && request.method === "GET") {
+    const user = normalizeUsername(decodeURIComponent(wsInspect[1]));
+    if (!user) return json({ error: "bad username" }, 400);
+    const stub = env.Workspace.getByName(user);
+    const url = new URL(request.url);
+    url.pathname = "/internal/admin/inspect";
+    return stub.fetch(new Request(url, { method: "GET", headers: { "x-codeshare-admin": env.ADMIN_TOKEN, "x-codeshare-user": user } }));
+  }
+
   const wsReset = path.match(/^\/api\/admin\/workspaces\/([^/]+)\/reset-pin$/);
   if (wsReset && request.method === "POST") {
     const user = normalizeUsername(decodeURIComponent(wsReset[1]));

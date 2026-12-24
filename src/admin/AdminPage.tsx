@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import LinksPanel from "./LinksPanel";
+import { base64ToBytes } from "../tools/pyProject";
+import { sendProjectToPython } from "../tools/handoff";
 
 // The teacher's dashboard: every room the directory knows about, with End and Delete.
 // The admin token is kept in this browser only.
@@ -17,6 +19,12 @@ type Room = {
   locked?: boolean;
 };
 type Workspace = { name: string; files: number; assets: number; size: number; updated: number };
+type InspectedWorkspace = {
+  username: string;
+  files: { name: string; content: string }[];
+  assets: { name: string; mime: string; b64: string }[];
+  updatedAt: number | null;
+};
 type Data = { rooms: Room[]; workspaces?: Workspace[]; totals: { rooms: number; active: number; people: number; bytes: number; workspaces?: number } };
 
 const KEY = "codeshare-admin-token";
@@ -50,6 +58,8 @@ export default function AdminPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [tick, setTick] = useState(0); // Refresh also reloads the short links
+  const [inspect, setInspect] = useState<InspectedWorkspace | null>(null);
+  const [inspectFile, setInspectFile] = useState(0);
 
   const api = useCallback(
     async (path: string, method = "GET", body?: unknown) => {
@@ -120,6 +130,29 @@ export default function AdminPage() {
     setBusy(null);
   }
 
+  async function viewWorkspace(ws: Workspace) {
+    setBusy(`ws:view:${ws.name}`);
+    try {
+      const res: InspectedWorkspace = await api(`workspaces/${encodeURIComponent(ws.name)}`);
+      setInspect(res);
+      setInspectFile(0);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't load student project");
+    }
+    setBusy(null);
+  }
+
+  async function openInPlayground(ws: InspectedWorkspace) {
+    await sendProjectToPython(
+      {
+        label: ws.username,
+        files: ws.files,
+        assets: ws.assets.map((a) => ({ name: a.name, mime: a.mime, bytes: base64ToBytes(a.b64).slice().buffer })),
+      },
+      true,
+    );
+  }
+
   async function resetPin(ws: Workspace) {
     if (!confirm(`Reset PIN for student "${ws.name}"? Their files stay; they can pick a new PIN next time they sign in.`)) return;
     setBusy(`ws:${ws.name}`);
@@ -183,7 +216,41 @@ export default function AdminPage() {
           <button className="btn primary">Open dashboard</button>
           <p className="side-note">This is the ADMIN_TOKEN secret. It's remembered in this browser until you sign out.</p>
         </form>
-      </main>
+        {inspect && (
+        <div className="backdrop" onClick={() => setInspect(null)}>
+          <div className="dialog history" role="dialog" aria-label={`Student project ${inspect.username}`} onClick={(e) => e.stopPropagation()}>
+            <div className="field-head">
+              <label>Student: {inspect.username}</label>
+              <span className="hint">{inspect.files.length} files · {inspect.assets.length} assets</span>
+            </div>
+            <div className="tabs py-tabs" role="tablist">
+              {inspect.files.map((f, i) => (
+                <div key={f.name} className={`tab${i === inspectFile ? " active" : ""}`}>
+                  <button role="tab" aria-selected={i === inspectFile} className="tab-name" onClick={() => setInspectFile(i)}>
+                    {f.name}
+                  </button>
+                </div>
+              ))}
+            </div>
+            <pre className="result inspect-code">{inspect.files[inspectFile]?.content || "(empty)"}</pre>
+            {inspect.assets.length > 0 && (
+              <div className="py-asset-list">
+                {inspect.assets.map((a) => (
+                  <span key={a.name} className="py-asset-chip">
+                    {a.mime.startsWith("image/") && <img src={`data:${a.mime};base64,${a.b64}`} alt={a.name} />}
+                    <span>{a.name}</span>
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className="dialog-actions">
+              <button className="btn" onClick={() => setInspect(null)}>Close</button>
+              <button className="btn primary" onClick={() => openInPlayground(inspect)}>Open &amp; Run in Playground →</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </main>
     );
   }
 
@@ -300,6 +367,7 @@ export default function AdminPage() {
                     <td>{ago(w.updated)}</td>
                     <td>
                       <div className="admin-actions">
+                        <button className="btn small primary" disabled={!!busy} onClick={() => viewWorkspace(w)}>View code</button>
                         <button className="btn small" disabled={!!busy} onClick={() => resetPin(w)}>Reset PIN</button>
                         <button className="btn small danger" disabled={!!busy} onClick={() => deleteWorkspace(w)}>Delete</button>
                       </div>
@@ -310,6 +378,40 @@ export default function AdminPage() {
             </table>
           </div>
         </>
+      )}
+      {inspect && (
+        <div className="backdrop" onClick={() => setInspect(null)}>
+          <div className="dialog history" role="dialog" aria-label={`Student project ${inspect.username}`} onClick={(e) => e.stopPropagation()}>
+            <div className="field-head">
+              <label>Student: {inspect.username}</label>
+              <span className="hint">{inspect.files.length} files · {inspect.assets.length} assets</span>
+            </div>
+            <div className="tabs py-tabs" role="tablist">
+              {inspect.files.map((f, i) => (
+                <div key={f.name} className={`tab${i === inspectFile ? " active" : ""}`}>
+                  <button role="tab" aria-selected={i === inspectFile} className="tab-name" onClick={() => setInspectFile(i)}>
+                    {f.name}
+                  </button>
+                </div>
+              ))}
+            </div>
+            <pre className="result inspect-code">{inspect.files[inspectFile]?.content || "(empty)"}</pre>
+            {inspect.assets.length > 0 && (
+              <div className="py-asset-list">
+                {inspect.assets.map((a) => (
+                  <span key={a.name} className="py-asset-chip">
+                    {a.mime.startsWith("image/") && <img src={`data:${a.mime};base64,${a.b64}`} alt={a.name} />}
+                    <span>{a.name}</span>
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className="dialog-actions">
+              <button className="btn" onClick={() => setInspect(null)}>Close</button>
+              <button className="btn primary" onClick={() => openInPlayground(inspect)}>Open &amp; Run in Playground →</button>
+            </div>
+          </div>
+        </div>
       )}
     </main>
   );
