@@ -173,6 +173,7 @@ export default function WebTool() {
         doc: docRef.current[tabRef.current],
         extensions: [
           basicSetup,
+          EditorView.lineWrapping,
           keymap.of([indentWithTab]),
           langComp.current.of(langFor(tabRef.current)),
           themeComp.current.of(isDark() ? oneDark : []),

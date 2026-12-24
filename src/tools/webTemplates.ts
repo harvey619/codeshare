@@ -16,11 +16,10 @@ export const WEB_TEMPLATES: WebTemplate[] = [
     name: "Orbit Telemetry HUD",
     icon: "🛰️",
     blurb: "Interactive orbital canvas, live controls & glass HUD",
-    html: `<main class="hud">
-  <canvas id="space"></canvas>
-
+    html: `<canvas id="space"></canvas>
+<main class="hud">
   <header class="top">
-    <div class="badge"><span class="pulse"></span> ORBITAL TELEMETRY // LIVE</div>
+    <div class="badge"><span class="pulse"></span> TELEMETRY // LIVE</div>
     <div class="clock" id="clock">00:00:00</div>
   </header>
 
@@ -82,13 +81,15 @@ body {
 #space {
   position: fixed;
   inset: 0;
+  z-index: 0;
   width: 100%;
   height: 100%;
+  pointer-events: none;
 }
 
 .hud {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
@@ -105,6 +106,7 @@ body {
 }
 
 .badge, .clock {
+  white-space: nowrap;
   font: 600 11px/1 ui-monospace, "SF Mono", monospace;
   letter-spacing: 0.12em;
   padding: 8px 12px;
