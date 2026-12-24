@@ -1,0 +1,12 @@
+# Copy to .dev.vars for local development (Wrangler loads it automatically; never commit .dev.vars).
+# In production, set these with:
+#   npx wrangler secret put VIEW_KEY
+#   npx wrangler secret put ADMIN_TOKEN
+
+# Random 32-byte base64 key for encrypted view-only room links (/view/<token>)
+# Generate with: openssl rand -base64 32
+VIEW_KEY="replace-with-openssl-rand-base64-32"
+
+# Secret token protecting /admin and /api/admin/*
+# Generate with: openssl rand -hex 16
+ADMIN_TOKEN="replace-with-openssl-rand-hex-16"
