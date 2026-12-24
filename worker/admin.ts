@@ -1,5 +1,6 @@
 import { getServerByName } from "partyserver";
 import { LINK_LIMITS, checkTarget, normalizeSlug } from "../shared/links";
+import { normalizeUsername } from "../shared/limits";
 import { json, roomFromPath } from "./http";
 
 async function sha256(text: string) {
@@ -19,14 +20,36 @@ export async function handleAdmin(request: Request, env: Env, path: string) {
   if (!(await isAdmin(request, env))) return json({ error: "Wrong admin token" }, 401);
 
   if (path === "/api/admin/rooms" && request.method === "GET") {
-    const rooms = await env.Directory.getByName("main").list();
+    const dir = env.Directory.getByName("main");
+    const [rooms, workspaces] = await Promise.all([dir.list(), dir.listWorkspaces()]);
     const totals = {
       rooms: rooms.length,
       active: rooms.filter((r) => r.people > 0).length,
       people: rooms.reduce((n, r) => n + r.people, 0),
-      bytes: rooms.reduce((n, r) => n + r.size, 0),
+      bytes: rooms.reduce((n, r) => n + r.size, 0) + workspaces.reduce((n, w) => n + w.size, 0),
+      workspaces: workspaces.length,
     };
-    return json({ rooms, totals }, 200);
+    return json({ rooms, workspaces, totals }, 200);
+  }
+
+  const wsReset = path.match(/^\/api\/admin\/workspaces\/([^/]+)\/reset-pin$/);
+  if (wsReset && request.method === "POST") {
+    const user = normalizeUsername(decodeURIComponent(wsReset[1]));
+    if (!user) return json({ error: "bad username" }, 400);
+    const stub = env.Workspace.getByName(user);
+    const url = new URL(request.url);
+    url.pathname = "/internal/admin/reset-pin";
+    return stub.fetch(new Request(url, { method: "POST", headers: { "x-codeshare-admin": env.ADMIN_TOKEN, "x-codeshare-user": user } }));
+  }
+
+  const wsDelete = path.match(/^\/api\/admin\/workspaces\/([^/]+)$/);
+  if (wsDelete && request.method === "DELETE") {
+    const user = normalizeUsername(decodeURIComponent(wsDelete[1]));
+    if (!user) return json({ error: "bad username" }, 400);
+    const stub = env.Workspace.getByName(user);
+    const url = new URL(request.url);
+    url.pathname = "/internal/admin/delete";
+    return stub.fetch(new Request(url, { method: "POST", headers: { "x-codeshare-admin": env.ADMIN_TOKEN, "x-codeshare-user": user } }));
   }
 
   // Delete every room that has nothing in it. Each room checks its own content before wiping.

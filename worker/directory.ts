@@ -26,6 +26,8 @@ export type RoomReport = {
   locked?: boolean;
 };
 export type RoomRow = RoomReport & { name: string; updated: number; pinned: boolean; locked: boolean };
+export type WorkspaceReport = { files: number; assets: number; size: number; updated: number };
+export type WorkspaceRow = WorkspaceReport & { name: string };
 
 export class Directory extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
@@ -47,6 +49,8 @@ export class Directory extends DurableObject<Env> {
       created INTEGER NOT NULL, clicks INTEGER NOT NULL DEFAULT 0, last_click INTEGER)`);
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS upload_usage (
       day TEXT NOT NULL, who TEXT NOT NULL, bytes INTEGER NOT NULL, PRIMARY KEY (day, who))`);
+    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS workspaces (
+      name TEXT PRIMARY KEY, files INTEGER NOT NULL, assets INTEGER NOT NULL, size INTEGER NOT NULL, updated INTEGER NOT NULL)`);
   }
 
   // ---- Upload allowance ----
@@ -57,7 +61,9 @@ export class Directory extends DurableObject<Env> {
    */
   reserveUpload(who: string | null, bytes: number): { error: string; status: number } | null {
     const sql = this.ctx.storage.sql;
-    const total = sql.exec("SELECT COALESCE(SUM(size), 0) AS n FROM rooms").one().n as number;
+    const roomBytes = sql.exec("SELECT COALESCE(SUM(size), 0) AS n FROM rooms").one().n as number;
+    const wsBytes = sql.exec("SELECT COALESCE(SUM(size), 0) AS n FROM workspaces").one().n as number;
+    const total = roomBytes + wsBytes;
     const day = new Date().toISOString().slice(0, 10);
     if (who !== null) sql.exec("DELETE FROM upload_usage WHERE day <> ?", day);
     const row = who === null ? null : sql.exec("SELECT bytes FROM upload_usage WHERE day = ? AND who = ?", day, who).toArray()[0];
@@ -134,6 +140,33 @@ export class Directory extends DurableObject<Env> {
         updated: r.updated as number,
         pinned: Boolean(r.pinned),
         locked: Boolean(r.locked),
+      }));
+  }
+
+  // ---- Student Python workspaces ----
+
+  reportWorkspace(name: string, r: WorkspaceReport) {
+    this.ctx.storage.sql.exec(
+      `INSERT INTO workspaces (name, files, assets, size, updated) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (name) DO UPDATE SET files = excluded.files, assets = excluded.assets, size = excluded.size, updated = excluded.updated`,
+      name, r.files, r.assets, r.size, r.updated,
+    );
+  }
+
+  removeWorkspace(name: string) {
+    this.ctx.storage.sql.exec("DELETE FROM workspaces WHERE name = ?", name);
+  }
+
+  listWorkspaces(): WorkspaceRow[] {
+    return this.ctx.storage.sql
+      .exec("SELECT * FROM workspaces ORDER BY updated DESC")
+      .toArray()
+      .map((r) => ({
+        name: r.name as string,
+        files: r.files as number,
+        assets: r.assets as number,
+        size: r.size as number,
+        updated: r.updated as number,
       }));
   }
 }

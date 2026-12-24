@@ -8,9 +8,12 @@ export const PYODIDE_VERSION = "0.29.5";
 const PYODIDE = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
 
 import TURTLE_PY from "./turtle.py?raw";
+import PYGAME_PY from "./pygame.py?raw";
 import type { TurtleInput, TurtleOp } from "./turtleView";
+import type { PygameInput } from "./pygameView";
 
 export type RunFile = { name: string; text: string };
+export type RunAsset = { name: string; bytes: ArrayBuffer };
 export type OutLine = { stream: "log" | "warn" | "error" | "info" | "input"; text: string };
 export type RunEvent =
   | { type: "out"; stream: OutLine["stream"]; text: string }
@@ -25,6 +28,10 @@ export type RunEvent =
   | { type: "turtleListen" }
   /** Whether the program has key, click or timer handlers (the drawing then sends events). */
   | { type: "turtleEvents"; on: boolean }
+  /** Drawing steps, image loads, and sound effects from pygame. */
+  | { type: "pg"; ops: unknown[][] }
+  | { type: "pgImage"; id: number; b64: string; mime: string }
+  | { type: "pgSound"; b64: string; mime: string; vol: number }
   /** Whether this browser can pause Python for input() (JSPI), sent once Python is loaded. */
   | { type: "mode"; interactive: boolean }
   | { type: "done"; stopped?: boolean };
@@ -75,6 +82,18 @@ self.turtleWait = (pending) => new Promise((resolve) => {
   turtleReady = resolve;
   postMessage({ type: "turtleWait", pending });
 });
+// pygame.py bridge: frame ops, ticks, keyboard/mouse events, sprites and audio.
+let pgEvents = [];
+let pgWake = null;
+self.pgSend = (json) => postMessage({ type: "pg", ops: JSON.parse(json) });
+self.pgNote = (text) => postMessage({ type: "out", stream: "info", text });
+self.pgLoadImage = (id, b64, mime) => postMessage({ type: "pgImage", id, b64, mime });
+self.pgPlaySound = (b64, mime, vol) => postMessage({ type: "pgSound", b64, mime, vol });
+self.pgTakeEvents = () => { const s = JSON.stringify(pgEvents); pgEvents = []; return s; };
+self.pgTick = (ms) => new Promise((resolve) => {
+  const t = setTimeout(() => { pgWake = null; resolve(); }, Math.max(0, ms));
+  pgWake = () => { clearTimeout(t); pgWake = null; resolve(); };
+});
 // Keys, clicks and timers for turtle. Python takes them when it waits for the drawing; once the
 // program has ended with handlers set up, the worker stays "listening" and runs them itself.
 let turtleEvents = [];
@@ -112,6 +131,7 @@ function stopListening(done) {
 // Hide Pyodide's own frames: keep the traceback from the student's code onwards.
 function showError(err) {
   const msg = String(err && err.message || err);
+  if (msg.includes("SystemExit")) return;
   const start = msg.indexOf('File "<exec>"');
   postMessage({ type: "out", stream: "error", text: start > 0 ? "Traceback (most recent call last):\\n  " + msg.slice(start) : msg });
 }
@@ -147,14 +167,20 @@ onmessage = async (e) => {
     queueTurtle(e.data.ev);
     return;
   }
+  if (e.data.type === "pgEvent") {
+    pgEvents.push(e.data.ev);
+    return;
+  }
   // Stop while listening: end without throwing Python away (the host terminates us otherwise).
   if (e.data.type === "halt") {
+    if (pgWake) { pgEvents.push({ type: "quit" }); pgWake(); }
     if (listening) { stopListening(false); postMessage({ type: "halted" }); }
     return;
   }
   stopListening(false);
+  pgEvents = [];
   bye = false;
-  const { code, stdin, files, turtle } = e.data;
+  const { code, stdin, files, assets, turtle, pygame } = e.data;
   try {
     if (!py) {
       postMessage({ type: "status", text: "Loading Python (about 10 MB, only the first time)…" });
@@ -179,15 +205,23 @@ onmessage = async (e) => {
     const lines = stdin === "" ? [] : stdin.split("\\n");
     let i = 0;
     py.setStdin({ stdin: () => (i < lines.length ? lines[i++] : undefined) });
-    // The room's other files, so open("data.txt") and "import helpers" work.
-    for (const f of files) py.FS.writeFile("/home/pyodide/" + f.name, f.text);
-    const names = files.filter((f) => f.name.endsWith(".py")).map((f) => f.name.slice(0, -3));
+    // The room's or playground's other text files and binary assets (images, audio, data).
+    const writeFile = (name, data) => {
+      const full = "/home/pyodide/" + name;
+      const slash = full.lastIndexOf("/");
+      if (slash > "/home/pyodide".length) py.FS.mkdirTree(full.slice(0, slash));
+      py.FS.writeFile(full, data);
+    };
+    for (const f of files) writeFile(f.name, f.text);
+    for (const a of assets || []) writeFile(a.name, new Uint8Array(a.bytes));
+    const names = files.filter((f) => f.name.endsWith(".py")).map((f) => f.name.slice(0, -3).replace(/\\//g, "."));
     py.globals.set("_room_modules", py.toPy(names));
     py.runPython("import sys\\nfor _m in _room_modules: sys.modules.pop(_m, None)");
-    // Our browser turtle, fresh for every run.
+    // Our browser turtle and pygame engines, fresh for every run.
     py.FS.mkdirTree("/codeshare");
     py.FS.writeFile("/codeshare/turtle.py", turtle);
-    py.runPython("import sys\\nif '/codeshare' not in sys.path: sys.path.insert(0, '/codeshare')\\nsys.modules.pop('turtle', None)");
+    py.FS.writeFile("/codeshare/pygame.py", pygame);
+    py.runPython("import sys\\nif '/codeshare' not in sys.path: sys.path.insert(0, '/codeshare')\\nfor _k in [k for k in sys.modules if k == 'turtle' or k == 'pygame' or k.startswith('pygame.')]: sys.modules.pop(_k, None)");
     await py.loadPackagesFromImports(code);
     const globals = py.globals.get("dict")();
     globals.set("__name__", "__main__");
@@ -229,7 +263,7 @@ onmessage = (e) => {
   const m = e.data;
   if (m.type === "js") { js && js.terminate(); js = wire(make(${JSON.stringify(JS_WORKER)})); js.postMessage(m); }
   if (m.type === "py") { py = py || wire(make(${JSON.stringify(PY_WORKER)})); py.postMessage(m); }
-  if ((m.type === "stdin" || m.type === "turtleReady" || m.type === "turtleEvent") && py) py.postMessage(m);
+  if ((m.type === "stdin" || m.type === "turtleReady" || m.type === "turtleEvent" || m.type === "pgEvent") && py) py.postMessage(m);
   if (m.type === "stop") {
     js && js.terminate();
     js = null;
@@ -287,9 +321,9 @@ export class Runner {
     return this.ready;
   }
 
-  async run(kind: "js" | "py", code: string, stdin: string, files: RunFile[]) {
+  async run(kind: "js" | "py", code: string, stdin: string, files: RunFile[], assets: RunAsset[] = []) {
     await this.host();
-    this.frame!.contentWindow!.postMessage({ type: kind, code, stdin, files, turtle: TURTLE_PY }, "*");
+    this.frame!.contentWindow!.postMessage({ type: kind, code, stdin, files, assets, turtle: TURTLE_PY, pygame: PYGAME_PY }, "*");
   }
 
   /** Answer a paused input() call. */
@@ -300,6 +334,11 @@ export class Runner {
   /** A key, click or drag on the turtle drawing. */
   turtleEvent(ev: TurtleInput) {
     this.frame?.contentWindow?.postMessage({ type: "turtleEvent", ev }, "*");
+  }
+
+  /** A key or mouse event on the Pygame canvas. */
+  pgEvent(ev: PygameInput) {
+    this.frame?.contentWindow?.postMessage({ type: "pgEvent", ev }, "*");
   }
 
   /** The page has drawn enough: let a waiting turtle program carry on. */

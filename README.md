@@ -49,7 +49,7 @@ Protected by `ADMIN_TOKEN`: `npx wrangler secret put ADMIN_TOKEN`. View-only lin
 
 | Group | Tools |
 |---|---|
-| Teach | Whiteboard ([Excalidraw](https://github.com/excalidraw/excalidraw), MIT — PNG/SVG/fullscreen), Python playground (Pyodide — turtle PNG export, zoom, open in room), class picker & timer/stopwatch, QR code (links & Wi-Fi, fullscreen) |
+| Teach | Whiteboard ([Excalidraw](https://github.com/excalidraw/excalidraw), MIT — PNG/SVG/fullscreen), Python playground (Pyodide — `turtle`, `pygame`, multi-file tabs, image/sound assets, username + PIN cloud save, `.zip` export, open in room), class picker & timer/stopwatch, QR code (links & Wi-Fi, fullscreen) |
 | Code | JSON formatter & tree, diff checker (unified/split), regex tester & replace, encode & decode (Base64 / URL / HTML / Hex / Binary / JWT), IDs, passwords/passphrases & file checksums, timestamp & world clock, Markdown to PDF, Binary & number bases, Flexbox & Grid playground |
 | Image | Compressor & converter (`.zip` export & target KB), resize & crop (rotate/flip, 4-corner handles), background remover ([BiRefNet_lite](https://github.com/ZhengPeng7/BiRefNet), MIT, [512×512 export](https://huggingface.co/studioludens/birefnet-lite-512) — solid/blur fills & tool handoff) |
 | Colour | Picker, HEX/RGB/HSL, palette from image, CSS vars, WCAG contrast checker with auto-fix |

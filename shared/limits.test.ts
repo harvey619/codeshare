@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { normalizeRoomName, randomRoomName, TokenBucket } from "./limits";
+import { normalizeRoomName, randomRoomName, TokenBucket, normalizeUsername, isValidPin } from "./limits";
 
 describe("normalizeRoomName", () => {
   it("lowercases", () => {
@@ -77,5 +77,15 @@ describe("files", () => {
     expect(textKey("main")).toBe("code");
     expect(textKey("ab12")).toBe("file:ab12");
     expect(dedupeTabs([{ id: "main", name: "a" }, { id: "main", name: "b" }, { id: "x", name: "c" }]).map((t) => t.name)).toEqual(["a", "c"]);
+  });
+
+  it("validates playground usernames and PINs", () => {
+    expect(normalizeUsername("  Alex_24 ")).toBe("alex_24");
+    expect(normalizeUsername("a")).toBeNull();
+    expect(normalizeUsername("-bad")).toBeNull();
+    expect(isValidPin("1234")).toBe(true);
+    expect(isValidPin("12345678")).toBe(true);
+    expect(isValidPin("123")).toBe(false);
+    expect(isValidPin("abcd")).toBe(false);
   });
 });

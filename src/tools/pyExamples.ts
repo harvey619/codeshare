@@ -1,7 +1,7 @@
 // Starter programs for the Python playground. They're plain desktop Python,
 // so they run the same in VS Code or IDLE.
 
-export type PyExample = { id: string; name: string; icon: string; blurb: string; group: "Basics" | "Turtle drawing" | "Turtle games"; code: string };
+export type PyExample = { id: string; name: string; icon: string; blurb: string; group: "Basics" | "Turtle drawing" | "Turtle games" | "Pygame games"; code: string };
 
 export const PY_EXAMPLES: PyExample[] = [
   {
@@ -373,6 +373,117 @@ def step():
 show_score("Use the arrow keys")
 step()
 turtle.done()
+`,
+  },
+  {
+    id: "pg-catch",
+    icon: "⭐",
+    blurb: "Move the basket with ← → or A/D to catch falling stars",
+    name: "Pygame: Catch the stars",
+    group: "Pygame games",
+    code: `import random
+import pygame
+
+pygame.init()
+W, H = 600, 420
+screen = pygame.display.set_mode((W, H))
+pygame.display.set_caption("Catch the Stars")
+clock = pygame.time.Clock()
+font = pygame.font.SysFont("sans-serif", 22, bold=True)
+
+basket = pygame.Rect(W // 2 - 45, H - 36, 90, 18)
+stars = [[random.randint(20, W - 20), random.randint(-260, -20), random.uniform(2.5, 4.8)] for _ in range(5)]
+score = 0
+
+running = True
+while running:
+    for event in pygame.event.get():
+        if event.type == pygame.QUIT:
+            running = False
+
+    keys = pygame.key.get_pressed()
+    if keys[pygame.K_LEFT] or keys[pygame.K_a]:
+        basket.x -= 6
+    if keys[pygame.K_RIGHT] or keys[pygame.K_d]:
+        basket.x += 6
+    basket.clamp_ip(pygame.Rect(0, 0, W, H))
+
+    screen.fill((18, 22, 36))
+    for s in stars:
+        s[1] += s[2]
+        star_rect = pygame.Rect(int(s[0]) - 10, int(s[1]) - 10, 20, 20)
+        if basket.colliderect(star_rect):
+            score += 1
+            s[0], s[1] = random.randint(20, W - 20), random.randint(-80, -15)
+        elif s[1] > H + 15:
+            s[0], s[1] = random.randint(20, W - 20), random.randint(-80, -15)
+        pygame.draw.circle(screen, (255, 212, 59), (int(s[0]), int(s[1])), 9)
+
+    pygame.draw.rect(screen, (124, 92, 255), basket, border_radius=8)
+    label = font.render(f"Score: {score}   (Use Left / Right arrows)", True, (235, 240, 255))
+    screen.blit(label, (14, 12))
+    pygame.display.flip()
+    clock.tick(60)
+
+pygame.quit()
+`,
+  },
+  {
+    id: "pg-pong",
+    icon: "🏓",
+    blurb: "Bounce the ball off your paddle (move mouse or ← →)",
+    name: "Pygame: Paddle bounce",
+    group: "Pygame games",
+    code: `import pygame
+
+pygame.init()
+W, H = 600, 420
+screen = pygame.display.set_mode((W, H))
+clock = pygame.time.Clock()
+font = pygame.font.SysFont("sans-serif", 22, bold=True)
+
+paddle = pygame.Rect(W // 2 - 55, H - 30, 110, 14)
+ball = pygame.Rect(W // 2 - 9, H // 2 - 9, 18, 18)
+vx, vy = 4.2, -4.2
+hits = 0
+
+running = True
+while running:
+    for event in pygame.event.get():
+        if event.type == pygame.QUIT:
+            running = False
+        elif event.type == pygame.MOUSEMOTION:
+            paddle.centerx = event.pos[0]
+
+    keys = pygame.key.get_pressed()
+    if keys[pygame.K_LEFT] or keys[pygame.K_a]:
+        paddle.x -= 7
+    if keys[pygame.K_RIGHT] or keys[pygame.K_d]:
+        paddle.x += 7
+    paddle.clamp_ip(pygame.Rect(0, 0, W, H))
+
+    ball.x += int(round(vx))
+    ball.y += int(round(vy))
+    if ball.left <= 0 or ball.right >= W:
+        vx = -vx
+    if ball.top <= 0:
+        vy = abs(vy)
+    if ball.colliderect(paddle) and vy > 0:
+        vy = -abs(vy) * 1.03
+        hits += 1
+    if ball.top > H:
+        ball.center = (W // 2, H // 2)
+        vx, vy = 4.2, -4.2
+        hits = 0
+
+    screen.fill((16, 24, 32))
+    pygame.draw.rect(screen, (63, 185, 80), paddle, border_radius=6)
+    pygame.draw.circle(screen, (255, 110, 90), ball.center, 9)
+    screen.blit(font.render(f"Bounces: {hits}", True, (240, 244, 250)), (14, 12))
+    pygame.display.flip()
+    clock.tick(60)
+
+pygame.quit()
 `,
   },
 ];

@@ -4,6 +4,7 @@ import type * as Y from "yjs";
 import { buildHtml } from "../run/buildHtml";
 import { Runner, runKind, type OutLine, type RunEvent } from "../run/runner";
 import { TurtleView } from "../run/turtleView";
+import { PygameView } from "../run/pygameView";
 import type { PanelTab } from "./BottomPanel";
 
 const MAX_LINES = 500;
@@ -32,6 +33,9 @@ export function useRunPanel({ activeTab, getCode, getAllFiles, setPanel }: Param
     () => (turtle.current ??= new TurtleView(setTurtleBusy, (ev) => runner.current?.turtleEvent(ev))),
     [],
   );
+  const pg = useRef<PygameView | null>(null);
+  const [pgOn, setPgOn] = useState<PygameView | null>(null);
+  const getPg = useCallback(() => (pg.current ??= new PygameView((ev) => runner.current?.pgEvent(ev))), []);
 
   const kind = runKind(activeTab.name);
 
@@ -57,13 +61,21 @@ export function useRunPanel({ activeTab, getCode, getAllFiles, setPanel }: Param
         const view = getTurtle();
         view.setListening(e.on);
         setTurtleOn(view);
+      } else if (e.type === "pg") {
+        const view = getPg();
+        view.push(e.ops);
+        setPgOn(view);
+      } else if (e.type === "pgImage") {
+        getPg().loadImage(e.id, e.b64, e.mime);
+      } else if (e.type === "pgSound") {
+        getPg().playSound(e.b64, e.mime, e.vol);
       } else {
         setRunning(false);
         setWaiting(null);
         setRunStatus(e.stopped ? "Stopped." : null);
       }
     },
-    [addLine, getTurtle],
+    [addLine, getTurtle, getPg],
   );
 
   function run() {
@@ -74,6 +86,8 @@ export function useRunPanel({ activeTab, getCode, getAllFiles, setPanel }: Param
     setLines([]);
     turtle.current?.reset();
     setTurtleOn(null);
+    pg.current?.reset();
+    setPgOn(null);
     if (kind === "md") {
       setRunStatus(null);
       setPanel("preview");
@@ -132,6 +146,7 @@ export function useRunPanel({ activeTab, getCode, getAllFiles, setPanel }: Param
     running,
     turtleOn,
     turtleBusy,
+    pgOn,
     stdin,
     setStdin,
     waiting,

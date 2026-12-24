@@ -225,6 +225,84 @@ test("playground: drag the divider, open the cheat sheet", async ({ page }) => {
   await expect(sheet).toContainText("for i in range(5):");
   await sheet.getByRole("tab", { name: "Turtle" }).click();
   await expect(sheet).toContainText("t.forward(100)");
+  await sheet.getByRole("tab", { name: "Pygame" }).click();
+  await expect(sheet).toContainText("pygame.display.set_mode");
   await sheet.getByRole("button", { name: "Close cheat sheet" }).click();
   await expect(sheet).toBeHidden();
+});
+
+test("playground: multi-file import, pygame image asset and username/PIN cloud sync", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const user = `stu${Date.now().toString(36).slice(-6)}`;
+  const ctxA = await browser.newContext();
+  const pageA = await ctxA.newPage();
+  await pageA.goto("/tools/python");
+
+  // Add a second Python module via tab + upload a PNG sprite asset.
+  pageA.once("dialog", (d) => d.accept("helpers.py"));
+  await pageA.getByRole("button", { name: "New file" }).click();
+  await pageA.locator(".py-editor .cm-content").click();
+  await pageA.keyboard.insertText('SCORE_BOOST = 7\n');
+
+  const pngBase64 = await pageA.evaluate(() => {
+    const c = document.createElement("canvas");
+    c.width = 24;
+    c.height = 16;
+    const x = c.getContext("2d")!;
+    x.fillStyle = "#7c5cff";
+    x.fillRect(0, 0, 24, 16);
+    return c.toDataURL("image/png").split(",")[1];
+  });
+  await pageA.locator('.py-tool input[type="file"]').setInputFiles({
+    name: "hero.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(pngBase64, "base64"),
+  });
+  await expect(pageA.locator(".py-asset-chip", { hasText: "hero.png" })).toBeVisible();
+
+  // Write a Pygame program in main.py that imports helpers.py and loads hero.png.
+  await pageA.getByRole("tab", { name: "main.py" }).click();
+  await pageA.locator(".py-editor .cm-content").click();
+  await pageA.keyboard.press("ControlOrMeta+a");
+  await pageA.keyboard.insertText(
+    [
+      "import pygame, helpers",
+      "pygame.init()",
+      "screen = pygame.display.set_mode((200, 120))",
+      'img = pygame.image.load("hero.png")',
+      "screen.fill((20, 24, 34))",
+      "screen.blit(img, (10, 10))",
+      "pygame.display.flip()",
+      'print("SPRITE", img.get_size(), helpers.SCORE_BOOST)',
+      "pygame.quit()",
+    ].join("\n"),
+  );
+
+  await pageA.getByRole("button", { name: /Run/ }).click();
+  await expect(pageA.locator(".pg-stage")).toBeVisible({ timeout: 180_000 });
+  await expect(pageA.locator(".py-output")).toContainText("SPRITE (24, 16) 7", { timeout: 30_000 });
+  await expect(pageA.locator(".py-output")).not.toContainText(/Error|Traceback/);
+
+  // Save to cloud with username + PIN.
+  await pageA.getByRole("button", { name: /Sign in/ }).click();
+  await pageA.getByLabel("Username").fill(user);
+  await pageA.getByLabel(/PIN/).fill("4321");
+  await pageA.getByRole("button", { name: "Open & sync" }).click();
+  await expect(pageA.getByRole("button", { name: new RegExp(`Save \\(${user}\\)`) })).toBeVisible({ timeout: 10_000 });
+
+  // Open a completely fresh browser context (another computer): wrong PIN refused, right PIN loads everything.
+  const ctxB = await browser.newContext();
+  const pageB = await ctxB.newPage();
+  await pageB.goto("/tools/python");
+  await pageB.getByRole("button", { name: /Sign in/ }).click();
+  await pageB.getByLabel("Username").fill(user);
+  await pageB.getByLabel(/PIN/).fill("9999");
+  await pageB.getByRole("button", { name: "Open & sync" }).click();
+  await expect(pageB.getByRole("alert")).toContainText("Wrong PIN");
+
+  await pageB.getByLabel(/PIN/).fill("4321");
+  await pageB.getByRole("button", { name: "Open & sync" }).click();
+  await expect(pageB.getByRole("tab", { name: "helpers.py" })).toBeVisible({ timeout: 10_000 });
+  await expect(pageB.locator(".py-asset-chip", { hasText: "hero.png" })).toBeVisible();
+  await expect(pageB.locator(".py-editor .cm-content")).toContainText("SCORE_BOOST");
 });

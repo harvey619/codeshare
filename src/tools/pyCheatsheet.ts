@@ -146,4 +146,35 @@ export const CHEAT_SHEET: CheatTab[] = [
       },
     ],
   },
+  {
+    id: "pygame",
+    label: "Pygame",
+    sections: [
+      {
+        title: "Window and game loop",
+        items: [
+          { code: "import pygame\npygame.init()\nscreen = pygame.display.set_mode((600, 400))\nclock = pygame.time.Clock()", note: "Start Pygame" },
+          { code: "running = True\nwhile running:\n    for event in pygame.event.get():\n        if event.type == pygame.QUIT:\n            running = False\n    screen.fill((20, 24, 34))\n    pygame.display.flip()\n    clock.tick(60)", note: "Standard 60 FPS loop" },
+        ],
+      },
+      {
+        title: "Draw, text and images",
+        items: [
+          { code: "player = pygame.Rect(100, 200, 40, 40)\npygame.draw.rect(screen, (124, 92, 255), player)", note: "Rectangle" },
+          { code: "pygame.draw.circle(screen, (255, 200, 0), (300, 200), 20)", note: "Circle" },
+          { code: 'font = pygame.font.SysFont("sans-serif", 24)\nscreen.blit(font.render("Score: 0", True, (255, 255, 255)), (10, 10))', note: "Draw text" },
+          { code: 'hero = pygame.image.load("hero.png")\nhero = pygame.transform.scale(hero, (48, 48))\nscreen.blit(hero, (100, 100))', note: "Load an uploaded image" },
+          { code: 'pygame.mixer.Sound("beep.wav").play()', note: "Play an uploaded sound" },
+        ],
+      },
+      {
+        title: "Keys, mouse and collisions",
+        items: [
+          { code: "keys = pygame.key.get_pressed()\nif keys[pygame.K_LEFT]: player.x -= 5", note: "Held keys" },
+          { code: "mx, my = pygame.mouse.get_pos()", note: "Mouse position" },
+          { code: "if player.colliderect(coin):\n    score += 1", note: "Rect collision" },
+        ],
+      },
+    ],
+  },
 ];

@@ -1,16 +1,18 @@
 import { getServerByName, routePartykitRequest } from "partyserver";
-import { LIMITS, isReservedRoom, normalizeRoomName } from "../shared/limits";
+import { LIMITS, isReservedRoom, normalizeRoomName, normalizeUsername } from "../shared/limits";
 import { handleAdmin } from "./admin";
 import { Directory } from "./directory";
 import { allow, clientKey, hashKey } from "./guard";
 import { json, refuseUpload, roomFromPath, tooLarge } from "./http";
 import { openShortLink } from "./links";
 import { Room } from "./room";
+import { Workspace } from "./workspace";
 import { makeViewToken, readViewToken } from "./viewToken";
 
-export { Directory, Room };
+export { Directory, Room, Workspace };
 
 const ROOM_API = /^\/api\/rooms\/([^/]+)\/(images|files|history|explain)(?:\/[0-9a-f-]+)?$/;
+const PLAYGROUND_API = /^\/api\/playground\/([^/]+)\/(load|save)$/;
 const VIEW_LINK = /^\/api\/rooms\/([^/]+)\/view-link$/;
 const VIEW_SOCKET = /^\/parties\/view\/([A-Za-z0-9_-]+)$/;
 const VIEW_API = /^\/api\/view\/([A-Za-z0-9_-]+)\/((?:images|files)\/[0-9a-f-]+)$/;
@@ -61,6 +63,27 @@ export default {
       if (!room) return json({ error: "bad room" }, 400);
       if (!env.VIEW_KEY) return json({ error: "view links are not set up" }, 503);
       return json({ token: await makeViewToken(env.VIEW_KEY, room) }, 200);
+    }
+
+    const pgMatch = path.match(PLAYGROUND_API);
+    if (pgMatch) {
+      let user: string | null = null;
+      try { user = normalizeUsername(decodeURIComponent(pgMatch[1])); } catch { user = null; }
+      if (!user) return json({ error: "Username must be 2–24 letters, numbers, - or _" }, 400);
+      if (!(await allow(env.UPLOADS, visitor))) return json({ error: "Too many requests, wait a minute" }, 429);
+      if (pgMatch[2] === "save") {
+        const bytes = Number(request.headers.get("Content-Length") ?? 0);
+        if (bytes > LIMITS.workspaceMaxAssetBytes * 2) return refuseUpload(request, 413, "Project is too large to save");
+        if (bytes > 0) {
+          const who = visitor === null ? null : await hashKey(visitor);
+          const refused = await env.Directory.getByName("main").reserveUpload(who, bytes);
+          if (refused) return refuseUpload(request, refused.status, refused.error);
+        }
+      }
+      const stub = env.Workspace.getByName(user);
+      const forwarded = new Request(request);
+      forwarded.headers.set("x-codeshare-user", user);
+      return stub.fetch(forwarded);
     }
 
     const match = path.match(ROOM_API);

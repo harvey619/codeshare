@@ -22,11 +22,14 @@
     "bindings": [
       { "name": "Room", "class_name": "Room" },
       // Lists rooms for the admin page.
-      { "name": "Directory", "class_name": "Directory" }
+      { "name": "Directory", "class_name": "Directory" },
+      // Student Python playground cloud save slots (username + PIN).
+      { "name": "Workspace", "class_name": "Workspace" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Room"] },
-    { "tag": "v2", "new_sqlite_classes": ["Directory"] }
+    { "tag": "v2", "new_sqlite_classes": ["Directory"] },
+    { "tag": "v3", "new_sqlite_classes": ["Workspace"] }
   ]
 }

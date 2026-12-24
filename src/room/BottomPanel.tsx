@@ -4,6 +4,8 @@ import { Markdown } from "./markdown";
 import Output from "../run/Output";
 import TurtleStage from "../run/TurtleStage";
 import type { TurtleView } from "../run/turtleView";
+import PygameStage from "../run/PygameStage";
+import type { PygameView } from "../run/pygameView";
 
 export type PanelTab = "output" | "preview" | "explain";
 
@@ -23,8 +25,9 @@ type Props = {
   onPreviewLog: (line: OutLine) => void;
   explain: { text: string; busy: boolean; error: string | null } | null;
   canExplain: boolean;
-  /** Set once a Python program has used turtle. */
+  /** Set once a Python program has used turtle or pygame. */
   turtle: TurtleView | null;
+  pygame?: PygameView | null;
 };
 
 export default function BottomPanel(p: Props) {
@@ -47,8 +50,10 @@ export default function BottomPanel(p: Props) {
   if (p.preview) tabs.push(["preview", "Preview"]);
   if (p.canExplain || p.explain) tabs.push(["explain", "Explain"]);
 
+  const hasCanvas = Boolean(p.turtle || p.pygame);
+
   return (
-    <section className={`panel${big && p.turtle ? " big" : ""}`} aria-label="Run output">
+    <section className={`panel${big && hasCanvas ? " big" : ""}`} aria-label="Run output">
       <div className="panel-head">
         {tabs.map(([id, label]) => (
           <button key={id} className={`panel-tab${p.tab === id ? " active" : ""}`} onClick={() => p.onTab(id)}>
@@ -56,7 +61,7 @@ export default function BottomPanel(p: Props) {
             {id === "output" && p.lines.length > 0 && <span className="count">{p.lines.length}</span>}
           </button>
         ))}
-        {p.turtle && p.tab === "output" && (
+        {hasCanvas && p.tab === "output" && (
           <button className="tab-x panel-size" onClick={() => setBig((b) => !b)} aria-pressed={big} title={big ? "Smaller drawing" : "Bigger drawing"}>
             {big ? "Smaller" : "Bigger"}
           </button>
@@ -65,10 +70,10 @@ export default function BottomPanel(p: Props) {
       </div>
 
       {p.tab === "output" && (
-        <div className={`panel-body output${p.turtle ? " with-turtle" : ""}`}>
-          {p.turtle && <TurtleStage view={p.turtle} />}
+        <div className={`panel-body output${hasCanvas ? " with-turtle" : ""}`}>
+          {p.pygame ? <PygameStage view={p.pygame} /> : p.turtle && <TurtleStage view={p.turtle} />}
           <div className="out-text">
-          <Output lines={p.lines} status={p.status} waiting={p.waiting} onAnswer={p.onAnswer} empty={p.turtle ? "" : "Nothing printed yet. Press Run."} />
+          <Output lines={p.lines} status={p.status} waiting={p.waiting} onAnswer={p.onAnswer} empty={hasCanvas ? "" : "Nothing printed yet. Press Run."} />
           {p.showAnswers && (
             <textarea
               className="stdin"

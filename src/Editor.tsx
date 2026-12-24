@@ -641,6 +641,7 @@ export default function Editor({ room, viewToken, dark }: Props) {
               explain={explain}
               canExplain={!effectiveReadOnly}
               turtle={runner.turtleOn}
+              pygame={runner.pgOn}
             />
           )}
         </div>

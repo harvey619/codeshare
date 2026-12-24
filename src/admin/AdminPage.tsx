@@ -16,7 +16,8 @@ type Room = {
   pinned?: boolean;
   locked?: boolean;
 };
-type Data = { rooms: Room[]; totals: { rooms: number; active: number; people: number; bytes: number } };
+type Workspace = { name: string; files: number; assets: number; size: number; updated: number };
+type Data = { rooms: Room[]; workspaces?: Workspace[]; totals: { rooms: number; active: number; people: number; bytes: number; workspaces?: number } };
 
 const KEY = "codeshare-admin-token";
 const FREE_STORAGE = 5 * 1024 ** 3; // Workers Free: 5 GB of Durable Object storage in total
@@ -113,6 +114,30 @@ export default function AdminPage() {
     try {
       await api(`rooms/${encodeURIComponent(room.name)}/${action}`, "POST");
       setTimeout(refresh, 1500); // the room reports its new state about a second later
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "That didn't work");
+    }
+    setBusy(null);
+  }
+
+  async function resetPin(ws: Workspace) {
+    if (!confirm(`Reset PIN for student "${ws.name}"? Their files stay; they can pick a new PIN next time they sign in.`)) return;
+    setBusy(`ws:${ws.name}`);
+    try {
+      await api(`workspaces/${encodeURIComponent(ws.name)}/reset-pin`, "POST");
+      setNotice(`PIN reset for ${ws.name}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "That didn't work");
+    }
+    setBusy(null);
+  }
+
+  async function deleteWorkspace(ws: Workspace) {
+    if (!confirm(`Delete student playground "${ws.name}" and all its files? This can't be undone.`)) return;
+    setBusy(`ws:${ws.name}`);
+    try {
+      await api(`workspaces/${encodeURIComponent(ws.name)}`, "DELETE");
+      await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "That didn't work");
     }
@@ -255,6 +280,37 @@ export default function AdminPage() {
         </div>
       )}
       <p className="side-note">Updates every 10 seconds. Rooms made before the dashboard existed show up the next time they're used.</p>
+
+      {(data?.workspaces?.length ?? 0) > 0 && (
+        <>
+          <h2 className="admin-h2">Python playgrounds ({data!.workspaces!.length})</h2>
+          <div className="table-wrap">
+            <table className="grid-table admin-table">
+              <thead>
+                <tr>
+                  <th>Username</th><th>Files</th><th>Size</th><th>Last saved</th><th />
+                </tr>
+              </thead>
+              <tbody>
+                {data!.workspaces!.map((w) => (
+                  <tr key={w.name}>
+                    <td><code>{w.name}</code></td>
+                    <td>{w.files} code{w.assets > 0 ? `, ${w.assets} assets` : ""}</td>
+                    <td>{size(w.size)}</td>
+                    <td>{ago(w.updated)}</td>
+                    <td>
+                      <div className="admin-actions">
+                        <button className="btn small" disabled={!!busy} onClick={() => resetPin(w)}>Reset PIN</button>
+                        <button className="btn small danger" disabled={!!busy} onClick={() => deleteWorkspace(w)}>Delete</button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
     </main>
   );
 }

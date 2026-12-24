@@ -8,6 +8,8 @@ export const LIMITS = {
   historyEveryMs: 5 * 60_000, historyKeep: 30, explainChars: 12_000,
   // Across all rooms. The Free plan has 5 GB of Durable Object storage in total.
   siteStorageBytes: 4_000_000_000, uploadBytesPerDay: 1_000_000_000,
+  // Student Python playground cloud save slots (Workspace DO).
+  workspaceMaxFiles: 15, workspaceMaxAssets: 15, workspaceMaxTextBytes: 300_000, workspaceMaxAssetBytes: 5_000_000,
 } as const;
 
 const MAX_ROOM_LEN = 40;
@@ -30,6 +32,17 @@ export function normalizeRoomName(raw: string): string | null {
 const RESERVED = ["tools", "view", "admin", "go"];
 export function isReservedRoom(name: string): boolean {
   return RESERVED.some((r) => name === r || name.startsWith(r + "-"));
+}
+
+/** Student playground username: 2-24 chars, lowercase letters/digits/dash/underscore. */
+export function normalizeUsername(raw: string): string | null {
+  const name = raw.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "").slice(0, 24);
+  if (name.length < 2 || !/^[a-z0-9]/.test(name)) return null;
+  return name;
+}
+
+export function isValidPin(pin: string): boolean {
+  return /^\d{4,8}$/.test(pin.trim());
 }
 
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
