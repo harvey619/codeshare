@@ -6,6 +6,7 @@ import { sniffImageType } from "./images";
 import { readViewToken, makeViewToken } from "./viewToken";
 import { Directory } from "./directory";
 import { LINK_LIMITS, checkTarget, normalizeSlug } from "../shared/links";
+import { allow, clientKey, hashKey } from "./guard";
 
 export { Directory };
 import { MAIN_ID, dedupeTabs, textKey, type FileTab } from "../shared/files";
@@ -332,6 +333,9 @@ export class Room extends YServer<Env> {
     const code = typeof body.code === "string" ? body.code : "";
     if (!code.trim()) return json({ error: "There's no code to explain" }, 400);
     if (code.length > LIMITS.explainChars) return json({ error: "That's too much code, select a smaller part" }, 413);
+    // Only for people working in the room, so a script can't spend the AI budget through empty rooms.
+    const someoneEditing = [...this.getConnections()].some((c) => c.readyState === WebSocket.OPEN && !this.isReadOnly(c));
+    if (!someoneEditing) return json({ error: "Open the room to use Explain" }, 403);
     if (!this.explains.take()) return json({ error: "Explain is busy for this room, try again in a minute" }, 429);
     const language = typeof body.language === "string" ? body.language.slice(0, 20) : "code";
     const file = typeof body.file === "string" ? body.file.slice(0, 40) : "";
@@ -480,10 +484,11 @@ function sseToText() {
 
 // Read and discard the body before replying. Answering mid-upload makes some
 // clients (and the local dev proxy) see a dropped connection instead of the 413.
-async function tooLarge(request: Request, error: string) {
+async function refuseUpload(request: Request, status: number, error: string) {
   await request.body?.pipeTo(new WritableStream()).catch(() => {});
-  return json({ error }, 413);
+  return json({ error }, status);
 }
+const tooLarge = (request: Request, error: string) => refuseUpload(request, 413, error);
 
 function sanitizeFileName(header: string | null): string {
   let raw = "";
@@ -497,7 +502,7 @@ function sanitizeFileName(header: string | null): string {
   return name || "file";
 }
 
-const ROOM_API = /^\/api\/rooms\/([^/]+)\/(?:images|files|history|explain)(?:\/[0-9a-f-]+)?$/;
+const ROOM_API = /^\/api\/rooms\/([^/]+)\/(images|files|history|explain)(?:\/[0-9a-f-]+)?$/;
 const VIEW_LINK = /^\/api\/rooms\/([^/]+)\/view-link$/;
 const VIEW_SOCKET = /^\/parties\/view\/([A-Za-z0-9_-]+)$/;
 const VIEW_API = /^\/api\/view\/([A-Za-z0-9_-]+)\/((?:images|files)\/[0-9a-f-]+)$/;
@@ -640,6 +645,11 @@ export default {
     if (path.startsWith("/api/admin/")) return handleAdmin(request, env, path);
     if (path === "/go" || path.startsWith("/go/")) return openShortLink(env, path);
 
+    const visitor = clientKey(request.headers.get("cf-connecting-ip"));
+    if (path.startsWith("/parties/") && !(await allow(env.SOCKETS, visitor))) {
+      return json({ error: "Too many connections from this network, wait a minute" }, 429);
+    }
+
     // View-only links: the token decrypts to the room; the browser never learns its name.
     const viewSocket = path.match(VIEW_SOCKET);
     const viewApi = path.match(VIEW_API);
@@ -668,6 +678,21 @@ export default {
     if (match) {
       const room = roomFromPath(match[1]);
       if (!room) return json({ error: "bad room" }, 400);
+      const kind = match[2];
+      if (request.method === "POST" && kind === "explain" && !(await allow(env.EXPLAINS, visitor))) {
+        return json({ error: "Explain is busy for this network, try again in a minute" }, 429);
+      }
+      if (request.method === "POST" && (kind === "images" || kind === "files")) {
+        if (!(await allow(env.UPLOADS, visitor))) return refuseUpload(request, 429, "Too many uploads, wait a minute");
+        const bytes = Number(request.headers.get("Content-Length"));
+        if (!Number.isSafeInteger(bytes) || bytes <= 0) return json({ error: "Upload size missing" }, 411);
+        // Refuse oversized uploads before they count against the network's daily allowance.
+        if (kind === "images" && bytes > LIMITS.imageBytes) return tooLarge(request, "Image too large");
+        if (kind === "files" && bytes > LIMITS.fileBytes) return tooLarge(request, `File too large (${LIMITS.fileBytes / 1e6} MB max)`);
+        const who = visitor === null ? null : await hashKey(visitor);
+        const refused = await env.Directory.getByName("main").reserveUpload(who, bytes);
+        if (refused) return refuseUpload(request, refused.status, refused.error);
+      }
       return toRoom(env, room, request, path, false);
     }
     return (

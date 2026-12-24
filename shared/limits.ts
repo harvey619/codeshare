@@ -6,6 +6,8 @@ export const LIMITS = {
   // 100 MB is also the largest request body Cloudflare accepts on the Free plan.
   fileBytes: 100_000_000, roomFileBytes: 300_000_000, fileChunkBytes: 1_500_000,
   historyEveryMs: 5 * 60_000, historyKeep: 30, explainChars: 12_000,
+  // Across all rooms. The Free plan has 5 GB of Durable Object storage in total.
+  siteStorageBytes: 4_000_000_000, uploadBytesPerDay: 1_000_000_000,
 } as const;
 
 const MAX_ROOM_LEN = 40;

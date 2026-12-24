@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { isLive, type ShortLink } from "../shared/links";
+import { LIMITS } from "../shared/limits";
 
 const toLink = (r: Record<string, SqlStorageValue>): ShortLink => ({
   slug: r.slug as string,
@@ -33,6 +34,35 @@ export class Directory extends DurableObject<Env> {
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS links (
       slug TEXT PRIMARY KEY, url TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', expires INTEGER,
       created INTEGER NOT NULL, clicks INTEGER NOT NULL DEFAULT 0, last_click INTEGER)`);
+    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS upload_usage (
+      day TEXT NOT NULL, who TEXT NOT NULL, bytes INTEGER NOT NULL, PRIMARY KEY (day, who))`);
+  }
+
+  // ---- Upload allowance ----
+
+  /**
+   * Check an upload against the site-wide storage cap and the sender's daily allowance, and
+   * count it if allowed. `who` is a hashed network (null in local dev: no daily allowance).
+   */
+  reserveUpload(who: string | null, bytes: number): { error: string; status: number } | null {
+    const sql = this.ctx.storage.sql;
+    const total = sql.exec("SELECT COALESCE(SUM(size), 0) AS n FROM rooms").one().n as number;
+    if (total + bytes > LIMITS.siteStorageBytes) {
+      return { error: "The site is out of storage space right now. Ask your teacher to clear old rooms.", status: 507 };
+    }
+    if (who === null) return null;
+    const day = new Date().toISOString().slice(0, 10);
+    sql.exec("DELETE FROM upload_usage WHERE day <> ?", day);
+    const row = sql.exec("SELECT bytes FROM upload_usage WHERE day = ? AND who = ?", day, who).toArray()[0];
+    const used = (row?.bytes as number | undefined) ?? 0;
+    if (used + bytes > LIMITS.uploadBytesPerDay) {
+      return { error: `Today's upload limit (${LIMITS.uploadBytesPerDay / 1e9} GB per network) is used up. Try again tomorrow.`, status: 429 };
+    }
+    sql.exec(
+      "INSERT INTO upload_usage (day, who, bytes) VALUES (?, ?, ?) ON CONFLICT (day, who) DO UPDATE SET bytes = bytes + excluded.bytes",
+      day, who, bytes,
+    );
+    return null;
   }
 
   // ---- Short links (/go/<slug>) ----

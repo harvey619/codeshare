@@ -314,6 +314,12 @@ test("download gives the file its name, explain validates input", async ({ page,
   expect(huge.status()).toBe(413);
 });
 
+test("explain only works for people in the room", async ({ request }) => {
+  const res = await request.post(`/api/rooms${newRoom()}/explain`, { data: { code: "let x = 1;" } });
+  expect(res.status()).toBe(403);
+  expect((await res.json()).error).toContain("Open the room");
+});
+
 test("the bare domain opens the shared 'now' room, as Markdown notes", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/now$/);

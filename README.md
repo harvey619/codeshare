@@ -64,4 +64,6 @@ npm run deploy     # deploy to Cloudflare
 
 200k characters per doc, 20 images per room (≤1.5 MB each, PNG/JPEG/WebP/GIF), files up to 100 MB each (300 MB per room, always downloaded, never opened inline), 50 people per room, and message rate limits. Rooms expire 2 weeks after the last edit.
 
+Across all rooms, per network (one school IP, or one IPv6 /64): 30 uploads, 15 explains and 150 new connections a minute, and 1 GB of uploads a day. Uploads stop when the whole site holds 4 GB (the Free plan allows 5 GB). Explain only answers when someone is editing in the room. These limits only apply in production, where Cloudflare sends the visitor's IP.
+
 Design notes: [docs/design.md](docs/design.md)

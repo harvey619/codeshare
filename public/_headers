@@ -1,0 +1,8 @@
+# Security headers for the app's pages and assets (Workers static assets read this file).
+# No script CSP: the Run and Preview frames are srcdoc iframes, which inherit the page's CSP,
+# and student code there needs inline scripts and any CDN.
+/*
+  X-Frame-Options: SAMEORIGIN
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
