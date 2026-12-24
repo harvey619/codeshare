@@ -14,7 +14,7 @@ type Props = {
   tabCount: number;
   readOnly: boolean;
   locked: boolean;
-  kind: "js" | "py" | "html" | "md" | null;
+  kind: "js" | "py" | "cpp" | "html" | "md" | null;
   running: boolean;
   turtleBusy: boolean;
   zoom: number;

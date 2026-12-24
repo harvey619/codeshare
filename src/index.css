@@ -1446,3 +1446,11 @@ button.room.room-btn:hover {
   background: rgb(52 211 153 / 0.16);
   box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5);
 }
+
+/* ---- C++ Playground ---- */
+.cpp-stdin-box {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface);
+}
+.cpp-stdin { min-height: 68px !important; max-height: 160px; }

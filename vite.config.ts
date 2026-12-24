@@ -1,8 +1,54 @@
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import esbuild from "esbuild";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { cloudflare } from "@cloudflare/vite-plugin";
+
+const CPP_VIRTUAL_ID = "virtual:cpp-worker-source";
+const CPP_RESOLVED_ID = "\0" + CPP_VIRTUAL_ID;
+
+/**
+ * Bundles src/run/cpp.worker.ts into a standalone classic-worker IIFE string so
+ * Runner can execute JSCPP inside its opaque-origin sandboxed srcdoc iframe
+ * (never same-origin), lazy-loaded only when a user runs C++.
+ */
+function cppWorkerSourcePlugin(): Plugin {
+  let cached: string | null = null;
+  return {
+    name: "harveys-cpp-worker-source",
+    resolveId(id) {
+      if (id === CPP_VIRTUAL_ID) return CPP_RESOLVED_ID;
+    },
+    async load(id) {
+      if (id !== CPP_RESOLVED_ID) return null;
+      if (!cached) {
+        const res = await esbuild.build({
+          entryPoints: [join(process.cwd(), "src", "run", "cpp.worker.ts")],
+          bundle: true,
+          format: "iife",
+          platform: "browser",
+          minify: true,
+          write: false,
+          plugins: [
+            {
+              name: "empty-node-builtins",
+              setup(b) {
+                b.onResolve({ filter: /^(util|stream)$/ }, (args) => ({ path: args.path, namespace: "empty-shim" }));
+                b.onLoad({ filter: /.*/, namespace: "empty-shim" }, () => ({
+                  contents: "export default {}; export const inspect = (v) => String(v);",
+                  loader: "js",
+                }));
+              },
+            },
+          ],
+        });
+        cached = res.outputFiles[0].text;
+      }
+      return `export default ${JSON.stringify(cached)};`;
+    },
+  };
+}
 
 /**
  * Stamps the production Service Worker (dist/client/sw.js) with a unique build
@@ -51,7 +97,7 @@ function pwaServiceWorkerPlugin(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), cloudflare(), pwaServiceWorkerPlugin()],
+  plugins: [cppWorkerSourcePlugin(), react(), cloudflare(), pwaServiceWorkerPlugin()],
   // The background remover's worker imports transformers.js, which needs ES module workers.
   worker: { format: "es" },
 });

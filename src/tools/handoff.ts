@@ -140,6 +140,49 @@ export async function takeHandoffWebProject(): Promise<HandoffWebProject | null>
   }
 }
 
+export type HandoffCppProject = {
+  label: string;
+  files: { name: string; content: string }[];
+};
+
+export async function sendProjectToCpp(project: HandoffCppProject, newTab = false) {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE, "readwrite");
+      tx.objectStore(STORE).put({ ...project, at: Date.now() }, "cpp-project");
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // IndexedDB unavailable
+  }
+  if (newTab) window.open("/tools/cpp", "_blank", "noopener");
+  else location.href = "/tools/cpp";
+}
+
+export async function takeHandoffCppProject(): Promise<HandoffCppProject | null> {
+  try {
+    const db = await openDb();
+    const record = await new Promise<(HandoffCppProject & { at: number }) | undefined>((resolve, reject) => {
+      const tx = db.transaction(STORE, "readwrite");
+      const store = tx.objectStore(STORE);
+      const get = store.get("cpp-project");
+      get.onsuccess = () => {
+        store.delete("cpp-project");
+        resolve(get.result as (HandoffCppProject & { at: number }) | undefined);
+      };
+      get.onerror = () => reject(get.error);
+    });
+    db.close();
+    if (!record || Date.now() - record.at > 5 * 60_000) return null;
+    return { label: record.label, files: record.files };
+  } catch {
+    return null;
+  }
+}
+
 /** Open a brand-new live Code Room seeded with one or more files (used by Fork Room and /tools). */
 export function openProjectInRoom(files: SeedFile[]) {
   const room = randomRoomName();

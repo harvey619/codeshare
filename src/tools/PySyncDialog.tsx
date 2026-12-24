@@ -13,8 +13,8 @@ type Props = {
 };
 
 export default function PySyncDialog({ kind = "python", session, files, assets, onSignIn, onSignOut, onClose }: Props) {
-  const apiPrefix = kind === "web" ? "/api/web-playground" : "/api/playground";
-  const label = kind === "web" ? "Web" : "Python";
+  const apiPrefix = kind === "web" ? "/api/web-playground" : kind === "cpp" ? "/api/cpp-playground" : "/api/playground";
+  const label = kind === "web" ? "Web" : kind === "cpp" ? "C++" : "Python";
   const [userDraft, setUserDraft] = useState(session?.username ?? "");
   const [pinDraft, setPinDraft] = useState(session?.pin ?? "");
   const [busy, setBusy] = useState(false);

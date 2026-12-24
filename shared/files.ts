@@ -11,12 +11,13 @@ export const MAX_TABS = 10;
 
 export const textKey = (id: string) => (id === MAIN_ID ? "code" : `file:${id}`);
 
-export type Language = "Markdown" | "JavaScript" | "TypeScript" | "Python" | "HTML" | "CSS" | "Java" | "Plain text";
+export type Language = "Markdown" | "JavaScript" | "TypeScript" | "Python" | "C++" | "HTML" | "CSS" | "Java" | "Plain text";
 
 const BY_EXT: Record<string, Language> = {
   js: "JavaScript", mjs: "JavaScript", cjs: "JavaScript", jsx: "JavaScript",
   ts: "TypeScript", tsx: "TypeScript",
   py: "Python",
+  cpp: "C++", cc: "C++", cxx: "C++", c: "C++", h: "C++", hpp: "C++",
   html: "HTML", htm: "HTML",
   css: "CSS",
   java: "Java",
@@ -24,7 +25,7 @@ const BY_EXT: Record<string, Language> = {
 };
 
 export const EXT_FOR: Record<Language, string> = {
-  Markdown: "md", JavaScript: "js", TypeScript: "ts", Python: "py", HTML: "html", CSS: "css", Java: "java", "Plain text": "txt",
+  Markdown: "md", JavaScript: "js", TypeScript: "ts", Python: "py", "C++": "cpp", HTML: "html", CSS: "css", Java: "java", "Plain text": "txt",
 };
 
 export const LANGUAGES = Object.keys(EXT_FOR) as Language[];

@@ -8,6 +8,7 @@ const RECENT = "tools.recent";
 const STUDIO_SHORTCUTS = [
   { href: "/tools/web", icon: "⚡", label: "Web Studio", tag: "HTML · CSS · JS" },
   { href: "/tools/python", icon: "🐍", label: "Python + Pygame", tag: "Cloud Sync" },
+  { href: "/tools/cpp", icon: "⚙️", label: "C++ Studio", tag: "Instant Run" },
   { href: "/tools/whiteboard", icon: "✏️", label: "Whiteboard", tag: "Canvas" },
   { href: "/", icon: "⌘", label: "Live Code Room", tag: "Multiplayer" },
 ];

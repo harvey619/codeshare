@@ -6,6 +6,7 @@ import { EditorView, keymap } from "@codemirror/view";
 import { indentWithTab } from "@codemirror/commands";
 import { javascript } from "@codemirror/lang-javascript";
 import { python } from "@codemirror/lang-python";
+import { cpp } from "@codemirror/lang-cpp";
 import { html } from "@codemirror/lang-html";
 import { css } from "@codemirror/lang-css";
 import { java } from "@codemirror/lang-java";
@@ -39,6 +40,7 @@ const LANG_EXT: Record<Language, () => Extension> = {
   JavaScript: () => javascript(),
   TypeScript: () => javascript({ typescript: true }),
   Python: () => python(),
+  "C++": () => cpp(),
   HTML: () => html(),
   CSS: () => css(),
   Java: () => java(),
@@ -637,7 +639,7 @@ export default function Editor({ room, viewToken, dark, onPeopleCount }: Props) 
               lines={runner.lines}
               status={runner.runStatus}
               stdin={runner.stdin}
-              showAnswers={runner.kind === "js" || (runner.kind === "py" && runner.pyInteractive === false)}
+              showAnswers={runner.kind === "js" || runner.kind === "cpp" || (runner.kind === "py" && runner.pyInteractive === false)}
               waiting={runner.waiting}
               onAnswer={runner.answer}
               setStdin={runner.setStdin}

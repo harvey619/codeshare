@@ -12,7 +12,7 @@ import { makeViewToken, readViewToken } from "./viewToken";
 export { Directory, Room, Workspace };
 
 const ROOM_API = /^\/api\/rooms\/([^/]+)\/(images|files|history|explain)(?:\/[0-9a-f-]+)?$/;
-const PLAYGROUND_API = /^\/api\/(playground|web-playground)\/([^/]+)\/(load|save)$/;
+const PLAYGROUND_API = /^\/api\/(playground|web-playground|cpp-playground)\/([^/]+)\/(load|save)$/;
 const VIEW_LINK = /^\/api\/rooms\/([^/]+)\/view-link$/;
 const VIEW_SOCKET = /^\/parties\/view\/([A-Za-z0-9_-]+)$/;
 const VIEW_API = /^\/api\/view\/([A-Za-z0-9_-]+)\/((?:images|files)\/[0-9a-f-]+)$/;
@@ -81,7 +81,7 @@ export default {
           if (refused) return refuseUpload(request, refused.status, refused.error);
         }
       }
-      const key = kind === "web-playground" ? `web:${user}` : user;
+      const key = kind === "web-playground" ? `web:${user}` : kind === "cpp-playground" ? `cpp:${user}` : user;
       const stub = env.Workspace.getByName(key);
       const forwarded = new Request(request);
       forwarded.headers.set("x-codeshare-user", key);

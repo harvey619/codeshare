@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import LinksPanel from "./LinksPanel";
 import { base64ToBytes } from "../tools/pyProject";
-import { sendProjectToPython, sendProjectToWeb } from "../tools/handoff";
+import { sendProjectToCpp, sendProjectToPython, sendProjectToWeb } from "../tools/handoff";
 
 // The teacher's dashboard: every room the directory knows about, with End and Delete.
 // The admin token is kept in this browser only.
@@ -154,6 +154,10 @@ export default function AdminPage() {
         },
         true,
       );
+      return;
+    }
+    if (ws.username.startsWith("cpp:")) {
+      await sendProjectToCpp({ label: ws.username.slice(4), files: ws.files }, true);
       return;
     }
     await sendProjectToPython(
@@ -339,13 +343,13 @@ export default function AdminPage() {
               </thead>
               <tbody>
                 {data!.workspaces!.map((w) => {
-                  const isWeb = w.name.startsWith("web:");
-                  const display = isWeb ? w.name.slice(4) : w.name;
+                  const kind = w.name.startsWith("web:") ? "Web" : w.name.startsWith("cpp:") ? "C++" : "Python";
+                  const display = w.name.replace(/^(web|cpp):/, "");
                   return (
                     <tr key={w.name}>
                       <td>
                         <code>{display}</code>
-                        <span className="room-tag">{isWeb ? "Web" : "Python"}</span>
+                        <span className="room-tag">{kind}</span>
                       </td>
                       <td>{w.files} code{w.assets > 0 ? `, ${w.assets} assets` : ""}</td>
                       <td>{size(w.size)}</td>
@@ -367,11 +371,11 @@ export default function AdminPage() {
       )}
       {inspect && (
         <div className="backdrop" onClick={() => setInspect(null)}>
-          <div className="dialog history" role="dialog" aria-label={`Student project ${inspect.username.replace(/^web:/, "")}`} onClick={(e) => e.stopPropagation()}>
+          <div className="dialog history" role="dialog" aria-label={`Student project ${inspect.username.replace(/^(web|cpp):/, "")}`} onClick={(e) => e.stopPropagation()}>
             <div className="field-head">
               <label>
-                Student: {inspect.username.replace(/^web:/, "")}{" "}
-                <span className="room-tag">{inspect.username.startsWith("web:") ? "Web" : "Python"}</span>
+                Student: {inspect.username.replace(/^(web|cpp):/, "")}{" "}
+                <span className="room-tag">{inspect.username.startsWith("web:") ? "Web" : inspect.username.startsWith("cpp:") ? "C++" : "Python"}</span>
               </label>
               <span className="hint">{inspect.files.length} files{inspect.assets.length > 0 ? ` · ${inspect.assets.length} assets` : ""}</span>
             </div>

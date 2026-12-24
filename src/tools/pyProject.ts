@@ -148,7 +148,7 @@ export function base64ToBytes(b64: string): Uint8Array {
 }
 
 export type CloudSession = { username: string; pin: string; savedAt: number | null };
-export type CloudKind = "python" | "web";
+export type CloudKind = "python" | "web" | "cpp";
 
 export async function saveWorkspaceCloud(
   session: CloudSession,
@@ -156,7 +156,7 @@ export async function saveWorkspaceCloud(
   assets: PyAsset[],
   kind: CloudKind = "python",
 ): Promise<number> {
-  const prefix = kind === "web" ? "/api/web-playground" : "/api/playground";
+  const prefix = kind === "web" ? "/api/web-playground" : kind === "cpp" ? "/api/cpp-playground" : "/api/playground";
   const res = await fetch(`${prefix}/${encodeURIComponent(session.username)}/save`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

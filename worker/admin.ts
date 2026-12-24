@@ -17,9 +17,10 @@ async function isAdmin(request: Request, env: Env) {
 function parseWorkspaceKey(segment: string): string | null {
   let raw = "";
   try { raw = decodeURIComponent(segment); } catch { return null; }
-  if (raw.startsWith("web:")) {
+  if (raw.startsWith("web:") || raw.startsWith("cpp:")) {
+    const prefix = raw.slice(0, 4);
     const u = normalizeUsername(raw.slice(4));
-    return u ? `web:${u}` : null;
+    return u ? `${prefix}${u}` : null;
   }
   return normalizeUsername(raw);
 }

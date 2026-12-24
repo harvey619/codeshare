@@ -62,6 +62,7 @@ export default function RoomSwitcher({ currentPath, onClose }: Props) {
             <a href="/tools" className="switcher-pill">/tools</a>
             <a href="/tools/python" className="switcher-pill">🐍 Python</a>
             <a href="/tools/web" className="switcher-pill">⚡ Web Studio</a>
+            <a href="/tools/cpp" className="switcher-pill">⚙️ C++</a>
           </div>
         </div>
 

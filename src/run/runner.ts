@@ -254,7 +254,7 @@ onmessage = async (e) => {
 const HOST = `<!doctype html><meta charset="utf-8"><script>
 const make = (src) => new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
 const send = (m) => parent.postMessage({ __run: 1, ...m }, "*");
-let js = null, py = null;
+let js = null, py = null, cpp = null;
 const wire = (w) => {
   w.onmessage = (e) => { if (e.data.type !== "halted") send(e.data); };
   w.onerror = (e) => { e.preventDefault(); send({ type: "out", stream: "error", text: e.message || "Worker error" }); send({ type: "done" }); };
@@ -264,11 +264,14 @@ onmessage = (e) => {
   if (e.source !== parent) return;
   const m = e.data;
   if (m.type === "js") { js && js.terminate(); js = wire(make(${JSON.stringify(JS_WORKER)})); js.postMessage(m); }
+  if (m.type === "cpp") { cpp && cpp.terminate(); cpp = wire(make(m.cppBundle)); cpp.postMessage(m); }
   if (m.type === "py") { py = py || wire(make(${JSON.stringify(PY_WORKER)})); py.postMessage(m); }
   if ((m.type === "stdin" || m.type === "turtleReady" || m.type === "turtleEvent" || m.type === "pgEvent") && py) py.postMessage(m);
   if (m.type === "stop") {
     js && js.terminate();
     js = null;
+    cpp && cpp.terminate();
+    cpp = null;
     if (!py) return send({ type: "done", stopped: true });
     // A program that's only listening for keys can stop politely and keep Python loaded;
     // one that's busy (a loop) is terminated.
@@ -323,8 +326,13 @@ export class Runner {
     return this.ready;
   }
 
-  async run(kind: "js" | "py", code: string, stdin: string, files: RunFile[], assets: RunAsset[] = []) {
+  async run(kind: "js" | "py" | "cpp", code: string, stdin: string, files: RunFile[], assets: RunAsset[] = []) {
     await this.host();
+    if (kind === "cpp") {
+      const { default: cppBundle } = await import("virtual:cpp-worker-source");
+      this.frame!.contentWindow!.postMessage({ type: "cpp", code, stdin, files, cppBundle }, "*");
+      return;
+    }
     this.frame!.contentWindow!.postMessage({ type: kind, code, stdin, files, assets, turtle: TURTLE_PY, pygame: PYGAME_PY }, "*");
   }
 
@@ -362,10 +370,11 @@ export class Runner {
   }
 }
 
-export function runKind(name: string): "js" | "py" | "html" | "md" | null {
+export function runKind(name: string): "js" | "py" | "cpp" | "html" | "md" | null {
   const ext = name.slice(name.lastIndexOf(".") + 1).toLowerCase();
   if (["js", "mjs", "cjs"].includes(ext)) return "js";
   if (ext === "py") return "py";
+  if (["cpp", "cc", "cxx", "c"].includes(ext)) return "cpp";
   if (["html", "htm"].includes(ext)) return "html";
   if (["md", "markdown"].includes(ext)) return "md";
   return null;

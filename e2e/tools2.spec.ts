@@ -21,7 +21,7 @@ async function png(page: Page, w: number, h: number, colour = "#7c5cff") {
 
 test("tools index: search, categories and favourites", async ({ page }) => {
   await page.goto("/tools");
-  await expect(page.locator(".tool-card")).toHaveCount(20);
+  await expect(page.locator(".tool-card")).toHaveCount(21);
   await page.getByLabel("Search tools").fill("pdf");
   await expect(page.locator(".tool-card strong")).toHaveText(["Markdown to PDF", "PDF tools"]);
   await page.getByLabel("Search tools").fill("");
@@ -379,4 +379,27 @@ test("PWA manifest, icons, service worker and offline status work", async ({ pag
     return !!reg.active;
   });
   expect(swRegistered).toBe(true);
+});
+
+test("C++ playground runs cin/cout, multi-file headers, and cloud save", async ({ page }) => {
+  await page.goto("/tools/cpp");
+  await page.getByRole("button", { name: /Run/ }).click();
+  const out = page.getByLabel("C++ output");
+  await expect(out).toContainText("Hello, Ada!");
+  await expect(out).toContainText("In 5 years you will be 21.");
+
+  // Switch to the multi-file .h header example and run it.
+  await page.getByRole("button", { name: /Examples/ }).click();
+  await page.getByRole("button", { name: /Multi-file Header/ }).click();
+  await expect(page.getByRole("tab", { name: "math_helpers.h" })).toBeVisible();
+  await page.getByRole("button", { name: /Run/ }).click();
+  await expect(out).toContainText("fib(8) = 21");
+  await expect(out).toContainText("8^2 = 64");
+
+  // Open in room runs C++ inside a live room too.
+  await page.getByRole("button", { name: /Open in room/ }).click();
+  await expect(page.locator(".status")).toHaveText("live", { timeout: 10_000 });
+  await expect(page.getByRole("tab", { name: "main.cpp" })).toBeVisible();
+  await page.getByRole("button", { name: /Run/ }).click();
+  await expect(page.locator(".panel-body.output")).toContainText("fib(8) = 21");
 });
