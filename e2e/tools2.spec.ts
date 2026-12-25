@@ -403,3 +403,24 @@ test("C++ playground runs cin/cout, multi-file headers, and cloud save", async (
   await page.getByRole("button", { name: /Run/ }).click();
   await expect(page.locator(".panel-body.output")).toContainText("fib(8) = 21");
 });
+
+test("a tool that can't download says so and opens once back online", async ({ browser }) => {
+  // No service worker: its cache would hide the failed download.
+  const ctx = await browser.newContext({ serviceWorkers: "block" });
+  const page = await ctx.newPage();
+  const chunk = "**/src/tools/QrTool.tsx*";
+  await page.route(chunk, (route) => route.abort());
+
+  await page.goto("/tools/qr");
+  await expect(page.getByText("This tool didn't load.")).toBeVisible();
+  await expect(page.locator(".app-header")).toBeVisible();
+
+  await ctx.setOffline(true);
+  await expect(page.getByText("Open this tool once while online to use it offline.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "All tools", exact: true })).toHaveAttribute("href", "/tools");
+
+  await page.unroute(chunk);
+  await ctx.setOffline(false);
+  await expect(page.locator("#qr-text")).toBeVisible();
+  await ctx.close();
+});

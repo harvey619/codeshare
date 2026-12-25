@@ -1,4 +1,4 @@
-import { lazy, type ComponentType, type LazyExoticComponent } from "react";
+import { lazy as reactLazy, type ComponentType, type LazyExoticComponent } from "react";
 
 export type Category = "Teach" | "Code" | "Image" | "Colour" | "Files";
 export const CATEGORIES: Category[] = ["Teach", "Code", "Image", "Colour", "Files"];
@@ -15,6 +15,16 @@ export type Tool = {
   wide?: boolean;
   Component: LazyExoticComponent<ComponentType>;
 };
+
+/** A tool's code couldn't be downloaded, usually because the device is offline. */
+export class ToolLoadError extends Error {}
+
+const lazy = (load: () => Promise<{ default: ComponentType }>) =>
+  reactLazy(() =>
+    load().catch((cause: unknown) => {
+      throw new ToolLoadError("Tool failed to load", { cause });
+    }),
+  );
 
 // Each tool is its own chunk: opening one never downloads the others.
 export const TOOLS: Tool[] = [

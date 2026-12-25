@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { CATEGORIES, TOOLS, type Category, type Tool } from "./registry";
 import { usePwa } from "../pwa";
+import ToolBoundary from "./ToolBoundary";
 
 const FAVS = "tools.favs";
 const RECENT = "tools.recent";
@@ -62,9 +63,11 @@ export default function ToolsPage() {
             Jump… <kbd>⌘K</kbd>
           </button>
         </div>
-        <Suspense fallback={<p className="tools-loading">Loading…</p>}>
-          <tool.Component />
-        </Suspense>
+        <ToolBoundary>
+          <Suspense fallback={<p className="tools-loading">Loading…</p>}>
+            <tool.Component />
+          </Suspense>
+        </ToolBoundary>
         {jumpOpen && <QuickJump current={tool.slug} onClose={() => setJumpOpen(false)} />}
       </main>
     );
@@ -175,7 +178,7 @@ function Index({ unknown }: { unknown: string }) {
         <h1>
           Small tools that <span className="hero-accent">just work.</span>
         </h1>
-        <p>Fast studios and utilities for code, media, and class. Everything runs locally in your browser — even without internet.</p>
+        <p>Fast studios and utilities for code, media, and class. Everything runs locally in your browser. Small tools work offline straight away, and most others once you've opened them online.</p>
 
         <div className="search-wrap">
           <svg className="search-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">

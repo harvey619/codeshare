@@ -255,6 +255,9 @@ button.person:hover { text-decoration: underline; }
 .tools h1 { margin: 8px 0 20px; font-size: 22px; }
 .tools h2 { margin: 0 0 10px; font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
 .tools-loading { padding: 24px 20px; color: var(--muted); }
+.tool-unavailable { padding: 24px 20px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.tool-unavailable p { margin: 0 0 16px; }
+.tool-unavailable div { display: flex; flex-wrap: wrap; gap: 8px; }
 .back { color: var(--muted); text-decoration: none; font-size: 13px; }
 .back:hover { color: var(--text); }
 .qr { display: grid; grid-template-columns: 1fr 300px; gap: 24px; align-items: start; }
