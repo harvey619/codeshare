@@ -28,7 +28,7 @@ My first version sent the whole document on every keystroke, and the last write 
 - **Line links**: click **Link line** to copy a direct URL to the current file and line or selection (`#app.py:L10-20`).
 - **Classroom controls**: click a name to **Follow** their file and scroll position, toggle **Follow me** to show a one-click Follow banner to everyone else, **Raise hand** (✋), and **Clear hands** for the whole room.
 - **Images & files**: paste, drop or upload images and files in the sidebar, and remove them anytime (server-managed metadata prevents forged entries).
-- **Explain**: an AI explanation of the selection or file (Workers AI, rate-limited per room and per network, active rooms only).
+- **Explain**: an AI explanation of the selection or file, with a box to ask questions about it (Workers AI, rate-limited per room and per network, active rooms only).
 - **Python `input()`** pauses the program and you type the answer in the output, like a terminal (Chrome/Edge; other browsers use an answers box filled in before Run).
 - **Python `turtle`** works like desktop Python: `import turtle` draws on a canvas under the code, animated at the usual speeds (`src/run/turtle.py`). Keys, clicks, drags and timers work too (`onkey`, `onclick`, `ondrag`, `ontimer`), including `while True: screen.update()` game loops (Chrome/Edge).
 - **harveycodes.com** opens the shared room `/now`. New rooms start with `notes.md`; Preview shows Markdown formatted.

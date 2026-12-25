@@ -5,7 +5,7 @@ export const LIMITS = {
   roomTtlMs: 14 * 24 * 60 * 60 * 1000,
   // 100 MB is also the largest request body Cloudflare accepts on the Free plan.
   fileBytes: 100_000_000, roomFileBytes: 300_000_000, fileChunkBytes: 1_500_000,
-  historyEveryMs: 5 * 60_000, historyKeep: 30, explainChars: 12_000,
+  historyEveryMs: 5 * 60_000, historyKeep: 30, explainChars: 12_000, questionChars: 500, previousChars: 2_000,
   // Across all rooms. The Free plan has 5 GB of Durable Object storage in total.
   siteStorageBytes: 4_000_000_000, uploadBytesPerDay: 1_000_000_000,
   // Student Python playground cloud save slots (Workspace DO).

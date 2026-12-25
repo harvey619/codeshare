@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { OutLine } from "../run/runner";
-import { Markdown } from "./markdown";
+import ExplainPanel from "./ExplainPanel";
+import type { ExplainState } from "./useExplain";
 import Output from "../run/Output";
 import TurtleStage from "../run/TurtleStage";
 import type { TurtleView } from "../run/turtleView";
@@ -23,8 +24,9 @@ type Props = {
   onAnswer: (text: string) => void;
   preview: { html: string; key: number } | null;
   onPreviewLog: (line: OutLine) => void;
-  explain: { text: string; busy: boolean; error: string | null } | null;
+  explain: ExplainState;
   canExplain: boolean;
+  onAsk: (question: string) => Promise<boolean>;
   /** Set once a Python program has used turtle or pygame. */
   turtle: TurtleView | null;
   pygame?: PygameView | null;
@@ -102,15 +104,7 @@ export default function BottomPanel(p: Props) {
       )}
 
       {p.tab === "explain" && (
-        <div className="panel-body explain">
-          {p.explain?.error && <p className="side-note error">{p.explain.error}</p>}
-          {p.explain?.text && <Markdown text={p.explain.text} />}
-          {p.explain?.busy && <p className="side-note">{p.explain.text ? "…" : "Thinking…"}</p>}
-          {!p.explain && <p className="side-note">Select some code (or none, for the whole file) and press Explain.</p>}
-          {p.explain && !p.explain.busy && p.explain.text && (
-            <p className="side-note">Written by an AI model. It can be wrong, so check it against the code.</p>
-          )}
-        </div>
+        <ExplainPanel explain={p.explain} canAsk={p.canExplain} onAsk={p.onAsk} />
       )}
     </section>
   );

@@ -138,6 +138,12 @@ export default function Editor({ room, viewToken, dark, onPeopleCount }: Props) 
   const activeTab = shownTabs.find((t) => t.id === active) ?? shownTabs[0];
 
   const code = () => session.current?.view.state.doc.toString() ?? "";
+  /** The selection, or the whole file when nothing is selected. */
+  const selectedCode = () => {
+    const state = session.current?.view.state;
+    const sel = state?.selection.main;
+    return !state || !sel || sel.empty ? code() : state.sliceDoc(sel.from, sel.to);
+  };
   const runner = useRunPanel({
     activeTab,
     getCode: code,
@@ -590,13 +596,7 @@ export default function Editor({ room, viewToken, dark, onPeopleCount }: Props) 
         onDownloadZip={downloadZip}
         onFork={forkRoom}
         onHistory={() => setHistoryDoc(session.current?.doc ?? null)}
-        onExplain={() => {
-          const view = session.current?.view;
-          if (!view) return;
-          const sel = view.state.selection.main;
-          const text = sel.empty ? view.state.doc.toString() : view.state.sliceDoc(sel.from, sel.to);
-          explainCode(text, activeTab.name);
-        }}
+        onExplain={() => void explainCode(selectedCode(), activeTab.name)}
         onToggleHand={() => {
           const next = !hand;
           handRaisedAt.current = next ? Date.now() : 0;
@@ -651,6 +651,7 @@ export default function Editor({ room, viewToken, dark, onPeopleCount }: Props) 
               onPreviewLog={runner.addLine}
               explain={explain}
               canExplain={!effectiveReadOnly}
+              onAsk={(question) => explainCode(selectedCode(), activeTab.name, question)}
               turtle={runner.turtleOn}
               pygame={runner.pgOn}
             />

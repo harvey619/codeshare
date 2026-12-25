@@ -3,6 +3,7 @@ import { YServer } from "y-partyserver";
 import * as Y from "yjs";
 import { LIMITS, TokenBucket } from "../shared/limits";
 import { sniffImageType } from "./images";
+import { explainMessages, parseExplain } from "./explain";
 import { json, refuseUpload, sanitizeFileName, sseToText, tooLarge } from "./http";
 import {
   SERVER_UPLOAD_ORIGIN,
@@ -15,17 +16,13 @@ import {
 } from "./roomLogic";
 
 const EXPLAIN_MODEL = "@cf/google/gemma-4-26b-a4b-it";
-const EXPLAIN_PROMPT = `You are a patient programming teacher helping beginners in a small coding class.
-Explain what the code does in plain English: first one or two sentences on its overall purpose,
-then a short step-by-step walkthrough. If you spot a bug or a likely mistake, mention it briefly at the end.
-Use short paragraphs, bullet points and \`inline code\`. Keep it under 250 words. Do not rewrite the whole program.`;
 
 export class Room extends YServer<Env> {
   static options = { hibernate: true };
   static callbackOptions = { debounceWait: 5000, debounceMaxWait: 15000 };
 
   uploads = new TokenBucket(LIMITS.uploadsPerMin / 60, LIMITS.uploadsPerMin);
-  explains = new TokenBucket(1 / 60, 5); // 5 at once, then one a minute per room
+  explains = new TokenBucket(10 / 60, 10); // a class asking questions: 10 at once, then 10 a minute per room
   checkpoints = new TokenBucket(6 / 60, 6);
   lastEdit: number | null = null;
   reportTimer: ReturnType<typeof setTimeout> | null = null;
@@ -354,28 +351,22 @@ export class Room extends YServer<Env> {
 
   async handleExplain(request: Request) {
     if (request.method !== "POST") return json({ error: "method not allowed" }, 405);
-    let body: { code?: unknown; language?: unknown; file?: unknown };
+    let body: unknown;
     try {
       body = await request.json();
     } catch {
       return json({ error: "Expected JSON" }, 400);
     }
-    const code = typeof body.code === "string" ? body.code : "";
-    if (!code.trim()) return json({ error: "There's no code to explain" }, 400);
-    if (code.length > LIMITS.explainChars) return json({ error: "That's too much code, select a smaller part" }, 413);
+    const asked = parseExplain(body);
+    if ("error" in asked) return json({ error: asked.error }, asked.status);
     const someoneEditing = [...this.getConnections()].some((c) => c.readyState === WebSocket.OPEN && !this.isReadOnly(c));
     if (!someoneEditing) return json({ error: "Open the room to use Explain" }, 403);
     if (!this.explains.take()) return json({ error: "Explain is busy for this room, try again in a minute" }, 429);
 
-    const language = typeof body.language === "string" ? body.language.slice(0, 20) : "code";
-    const file = typeof body.file === "string" ? body.file.slice(0, 40) : "";
     let upstream: ReadableStream<Uint8Array>;
     try {
       upstream = (await this.env.AI.run(EXPLAIN_MODEL as Parameters<Ai["run"]>[0], {
-        messages: [
-          { role: "system", content: EXPLAIN_PROMPT },
-          { role: "user", content: `Explain this ${language}${file ? ` from ${file}` : ""}:\n\n\`\`\`\n${code}\n\`\`\`` },
-        ],
+        messages: explainMessages(asked),
         stream: true,
         max_tokens: 1200,
         chat_template_kwargs: { enable_thinking: false },
