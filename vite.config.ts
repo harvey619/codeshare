@@ -97,7 +97,14 @@ function pwaServiceWorkerPlugin(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [cppWorkerSourcePlugin(), react(), cloudflare(), pwaServiceWorkerPlugin()],
+  plugins: [
+    cppWorkerSourcePlugin(),
+    react(),
+    // Workers AI has no local version, so dev proxies it to Cloudflare and needs a login. CI has none,
+    // so there Explain just answers "unavailable" and everything else runs locally.
+    cloudflare({ remoteBindings: !process.env.CI }),
+    pwaServiceWorkerPlugin(),
+  ],
   // The background remover's worker imports transformers.js, which needs ES module workers.
   worker: { format: "es" },
 });
