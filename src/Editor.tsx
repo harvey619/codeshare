@@ -33,6 +33,7 @@ import { clickableLinks } from "./room/clickableLinks";
 import { buildZip } from "./room/zip";
 import { openProjectInRoom, takeRoomSeed } from "./tools/handoff";
 import { editorThemeExtension, isValidEditorTheme, type EditorThemeId } from "./tools/editorThemes";
+import { editorFontSize, setEditorFontSize } from "./editorFontSize";
 import { useStored } from "./tools/util";
 
 const LANG_EXT: Record<Language, () => Extension> = {
@@ -128,6 +129,7 @@ export default function Editor({ room, viewToken, dark, onPeopleCount }: Props) 
   const uploadRef = useRef<(list: File[]) => void>(() => {});
 
   const [zoom, setZoom] = useState(loadZoom);
+  const zoomRef = useRef(zoom);
   const [historyDoc, setHistoryDoc] = useState<Y.Doc | null>(null);
   const [panel, setPanel] = useState<PanelTab | null>(null);
 
@@ -185,6 +187,7 @@ export default function Editor({ room, viewToken, dark, onPeopleCount }: Props) 
           clickableLinks(),
           language.current.of(LANG_EXT[languageOf(nameOf(id))]()),
           theme.current.of(editorThemeExtension(editorThemeRef.current, darkRef.current)),
+          editorFontSize(zoomRef.current),
           readOnlyComp.current.of(readOnlyExt(readOnly || lockedRef.current)),
           yCollab(ytext, awareness, { undoManager }),
         ],
@@ -446,7 +449,8 @@ export default function Editor({ room, viewToken, dark, onPeopleCount }: Props) 
     } catch {
       // not remembered in private mode
     }
-    session.current?.view.requestMeasure();
+    zoomRef.current = zoom;
+    setEditorFontSize(session.current?.view, zoom);
   }, [zoom]);
 
   // ---- tabs ----
@@ -630,7 +634,7 @@ export default function Editor({ room, viewToken, dark, onPeopleCount }: Props) 
             onRename={renameTab}
             onDelete={deleteTab}
           />
-          <div ref={host} className="editor" style={{ fontSize: zoom }} />
+          <div ref={host} className="editor" />
           {panel && (
             <BottomPanel
               tab={panel}

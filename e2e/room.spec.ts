@@ -348,6 +348,34 @@ test("text can be made very large", async ({ page }) => {
   await page.evaluate(() => localStorage.removeItem("codeshare-font-size"));
 });
 
+// The editor box is stretched to fill the panel, so on a short file its height stays the same
+// when the text grows. CodeMirror then has to be told to measure its lines again.
+for (const [name, path] of [
+  ["room", null],
+  ["Python playground", "/tools/python"],
+  ["C++ playground", "/tools/cpp"],
+  ["Web playground", "/tools/web"],
+] as const) {
+  test(`line numbers stay beside their lines when the text size changes: ${name}`, async ({ page }) => {
+    if (path) await page.goto(path);
+    else await openRoom(page, newRoom());
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.insertText(Array.from({ length: 15 }, (_, i) => `line ${i + 1}`).join("\n"));
+
+    const drift = async () => {
+      const line = await page.locator(".cm-line", { hasText: /^line 15$/ }).boundingBox();
+      const number = await page.locator(".cm-lineNumbers .cm-gutterElement:visible", { hasText: /^15$/ }).last().boundingBox();
+      return Math.abs(line!.y - number!.y);
+    };
+    await expect.poll(drift).toBeLessThan(2);
+    for (const button of ["Bigger text", "Bigger text", "Smaller text"]) {
+      await page.getByRole("button", { name: button }).click();
+      await expect.poll(drift, { timeout: 3000 }).toBeLessThan(2);
+    }
+  });
+}
+
 test("zip export, follow-me presenter, clear hands, big URL, room switcher, themes and clickable md links", async ({ browser }) => {
   const room = newRoom();
   const a = await (await browser.newContext({ permissions: ["clipboard-read", "clipboard-write"] })).newPage();

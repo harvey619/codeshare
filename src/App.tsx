@@ -8,6 +8,7 @@ import RoomSwitcher from "./RoomSwitcher";
 const Editor = lazy(() => import("./Editor"));
 const ToolsPage = lazy(() => import("./tools/ToolsPage"));
 const AdminPage = lazy(() => import("./admin/AdminPage"));
+const AboutPage = lazy(() => import("./about/AboutPage"));
 const BigUrlDialog = lazy(() => import("./BigUrlDialog"));
 
 const isToolsPath = (path: string) => /^\/tools(\/|$)/.test(path);
@@ -56,6 +57,31 @@ export default function App() {
         <div className="page-scroll">
           <Suspense fallback={<p className="tools-loading">Loading…</p>}>
             <AdminPage />
+          </Suspense>
+        </div>
+      </div>
+    );
+  }
+  // Any case: phones capitalise the first letter, and /About would otherwise open the class room.
+  if (/^\/about\/?$/i.test(location.pathname)) {
+    const back = classReturnPath();
+    return (
+      <div className="app">
+        {/* Not the shared Header: its logo and room switcher lead visitors into the class room. */}
+        <header className="app-header">
+          <a className="brand" href="/about">
+            <img src="/favicon.svg" alt="" />
+            <span>harveys</span>
+          </a>
+          <div className="actions">
+            {back && <a className="btn" href={back}>Back to room</a>}
+            <a className="btn" href="/tools">Tools</a>
+            {toggle}
+          </div>
+        </header>
+        <div className="page-scroll">
+          <Suspense fallback={<p className="tools-loading">Loading…</p>}>
+            <AboutPage />
           </Suspense>
         </div>
       </div>
@@ -168,6 +194,7 @@ function RoomApp({ viewToken, dark, toggle }: { viewToken?: string; dark: boolea
             <span className="room-secondary">
               {room && <button className="btn" onClick={() => setShowNew(true)}>New room</button>}
               <a className="btn" href="/tools">Tools</a>
+              <a className="btn room-about" href="/about">About</a>
               {toggle}
             </span>
           </>

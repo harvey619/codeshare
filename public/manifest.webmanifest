@@ -1,7 +1,7 @@
 {
   "name": "harveys — Code Rooms & Dev Tools",
   "short_name": "harveys",
-  "description": "Live collaborative code rooms, Python & Web playgrounds, and 20 offline-ready browser tools.",
+  "description": "Live collaborative code rooms, Python & Web playgrounds, and 21 offline-ready browser tools.",
   "start_url": "/tools?source=pwa",
   "scope": "/",
   "display": "standalone",

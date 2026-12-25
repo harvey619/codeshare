@@ -33,6 +33,10 @@ My first version sent the whole document on every keystroke, and the last write 
 - **Python `turtle`** works like desktop Python: `import turtle` draws on a canvas under the code, animated at the usual speeds (`src/run/turtle.py`). Keys, clicks, drags and timers work too (`onkey`, `onclick`, `ondrag`, `ontimer`), including `while True: screen.update()` game loops (Chrome/Edge).
 - **harveycodes.com** opens the shared room `/now`. New rooms start with `notes.md`; Preview shows Markdown formatted.
 
+## About page
+
+[harveycodes.com/about](https://harveycodes.com/about) explains the app to people who aren't in a class. It opens no room, and is lazy-loaded so rooms never download it. The keycaps are real Yjs documents running in the page: each key's colour comes from the ID of whoever typed it. Only a room named exactly `about` is reserved, so `/about-me` is still a room.
+
 ## Admin
 
 `/admin` lists rooms (people online, size, files, last edit, expiry) with total storage and short links (`/go/<name>`), and lets the teacher:
@@ -45,11 +49,11 @@ Protected by `ADMIN_TOKEN`: `npx wrangler secret put ADMIN_TOKEN`. View-only lin
 
 ## Tools
 
-[harveycodes.com/tools](https://harveycodes.com/tools) has 20 small tools with search (`/` or `⌘K`), categories and favourites (remembered in the browser, no accounts). Every tool runs entirely in the browser and is its own lazy-loaded chunk, so code rooms never download them.
+[harveycodes.com/tools](https://harveycodes.com/tools) has 21 small tools with search (`/` or `⌘K`), categories and favourites (remembered in the browser, no accounts). Every tool runs entirely in the browser and is its own lazy-loaded chunk, so code rooms never download them.
 
 | Group | Tools |
 |---|---|
-| Teach | Whiteboard ([Excalidraw](https://github.com/excalidraw/excalidraw), MIT — PNG/SVG/fullscreen), Python playground (Pyodide — `turtle`, `pygame`, multi-file tabs, image/sound assets, username + PIN cloud save, `.zip` export, open in room), Web playground (HTML / CSS / JS live studio with device frames, console, templates, `.zip` & open in room), class picker & timer/stopwatch, QR code (links & Wi-Fi, fullscreen) |
+| Teach | Whiteboard ([Excalidraw](https://github.com/excalidraw/excalidraw), MIT — PNG/SVG/fullscreen), Python playground (Pyodide — `turtle`, `pygame`, multi-file tabs, image/sound assets, username + PIN cloud save, `.zip` export, open in room), Web playground (HTML / CSS / JS live studio with device frames, console, templates, `.zip` & open in room), C++ playground (JSCPP, `cin`/`cout`, multi-file, cloud save), class picker & timer/stopwatch, QR code (links & Wi-Fi, fullscreen) |
 | Code | JSON formatter & tree, diff checker (unified/split), regex tester & replace, encode & decode (Base64 / URL / HTML / Hex / Binary / JWT), IDs, passwords/passphrases & file checksums, timestamp & world clock, Markdown to PDF, Binary & number bases, Flexbox & Grid playground |
 | Image | Compressor & converter (`.zip` export & target KB), resize & crop (rotate/flip, 4-corner handles), background remover ([BiRefNet_lite](https://github.com/ZhengPeng7/BiRefNet), MIT, [512×512 export](https://huggingface.co/studioludens/birefnet-lite-512) — solid/blur fills & tool handoff) |
 | Colour | Picker, HEX/RGB/HSL, palette from image, CSS vars, WCAG contrast checker with auto-fix |

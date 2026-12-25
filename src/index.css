@@ -142,7 +142,7 @@ button.person:hover { text-decoration: underline; }
 .dot { width: 8px; height: 8px; border-radius: 50%; }
 
 .editor { flex: 1; min-width: 0; overflow: hidden; background: var(--surface); }
-.editor .cm-editor { height: 100%; font-size: inherit; }
+.editor .cm-editor { height: 100%; }
 .editor .cm-scroller { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
 .editor .cm-editor.cm-focused { outline: none; }
 
@@ -404,7 +404,7 @@ button.person:hover { text-decoration: underline; }
 
 /* Room: toolbar extras */
 .room-secondary { display: contents; }
-.btn.room-more { display: none; }
+.btn.room-more, .btn.room-about { display: none; }
 .share-dialog {
   width: min(320px, calc(100vw - 32px)); padding: 20px;
   border: 1px solid var(--border); border-radius: 12px; color: var(--text); background: var(--surface);
@@ -517,7 +517,7 @@ button.chip { cursor: pointer; }
   .classroom header { flex-wrap: nowrap; }
   .classroom .room { flex: 1; }
   .classroom .actions { flex-basis: auto; }
-  .btn.room-more { display: inline-flex; }
+  .btn.room-more, .btn.room-about { display: inline-flex; }
   .classroom .room-secondary, .classroom .sidebar.empty { display: none; }
   .classroom.expanded .room-secondary { display: contents; }
   .classroom.expanded header { flex-wrap: wrap; }
@@ -956,7 +956,7 @@ body.py-resizing iframe, body.py-resizing .turtle-stage { pointer-events: none; 
 }
 .py-left, .py-right { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 .py-editor { flex: 1; min-height: 0; display: flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface); }
-.py-editor .cm-editor { flex: 1; height: 100%; font-size: 15px; }
+.py-editor .cm-editor { flex: 1; height: 100%; }
 .py-editor .cm-scroller { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
 .py-editor .cm-editor.cm-focused { outline: none; }
 .py-output { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
@@ -1119,7 +1119,6 @@ body.py-resizing iframe, body.py-resizing .turtle-stage { pointer-events: none; 
 .layout-stage { min-height: 220px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
 .layout-box { display: grid; place-items: center; min-width: 64px; padding: 12px 18px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 18%, var(--bg)); border: 1px solid var(--accent); font: 700 18px ui-monospace, monospace; color: var(--accent); }
 .board-wrap:fullscreen { padding: 12px; background: var(--bg); }
-.py-editor .cm-editor { font-size: inherit; }
 .py-tabs { padding: 2px 4px 0; border-radius: 8px 8px 0 0; }
 .py-assets {
   display: flex; flex-direction: column; gap: 6px; padding: 8px 10px;
@@ -1194,7 +1193,7 @@ body.py-resizing iframe, body.py-resizing .turtle-stage { pointer-events: none; 
 .web-file-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
 .web-char-count { margin-left: auto; font: 11px ui-monospace, monospace; color: var(--muted); }
 .web-editor { flex: 1; min-height: 0; overflow: hidden; }
-.web-editor .cm-editor { height: 100%; font-size: inherit; }
+.web-editor .cm-editor { height: 100%; }
 .web-editor .cm-scroller { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
 .web-editor .cm-editor.cm-focused { outline: none; }
 

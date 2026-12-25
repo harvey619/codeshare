@@ -5,6 +5,7 @@ import { EditorView, keymap } from "@codemirror/view";
 import { indentWithTab } from "@codemirror/commands";
 import { python } from "@codemirror/lang-python";
 import { EDITOR_THEMES, editorThemeExtension, isValidEditorTheme, type EditorThemeId } from "./editorThemes";
+import { editorFontSize, setEditorFontSize } from "../editorFontSize";
 import { Runner, type OutLine, type RunEvent } from "../run/runner";
 import { downloadBlob, useStored } from "./util";
 import { openCodeInRoom, takeHandoffPythonProject } from "./handoff";
@@ -174,6 +175,7 @@ export default function PythonTool() {
           langComp.current.of(activeRef.current.endsWith(".py") ? python() : []),
           EditorView.contentAttributes.of({ "aria-label": "Python code editor" }),
           themeComp.current.of(editorThemeExtension(editorThemeRef.current, isDark())),
+          editorFontSize(zoom),
           EditorView.updateListener.of((u) => {
             if (!u.docChanged) return;
             const text = u.state.doc.toString();
@@ -194,10 +196,11 @@ export default function PythonTool() {
       runner.current?.destroy();
       runner.current = null;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
-    view.current?.requestMeasure();
+    setEditorFontSize(view.current, zoom);
   }, [zoom]);
 
   useEffect(() => {
@@ -516,7 +519,7 @@ export default function PythonTool() {
             )}
           </div>
 
-          <div ref={host} className="py-editor" style={{ fontSize: zoom }} />
+          <div ref={host} className="py-editor" />
 
           {(assets.length > 0 || assetError) && (
             <div className="py-assets" aria-label="Project assets">

@@ -8,6 +8,7 @@ import { Runner, type OutLine, type RunEvent } from "../run/runner";
 import Output from "../run/Output";
 import { CPP_CHEATSHEET, CPP_EXAMPLES } from "./cppExamples";
 import { EDITOR_THEMES, editorThemeExtension, isValidEditorTheme, type EditorThemeId } from "./editorThemes";
+import { editorFontSize, setEditorFontSize } from "../editorFontSize";
 import {
   cleanProjectFileName,
   saveWorkspaceCloud,
@@ -167,6 +168,7 @@ export default function CppTool() {
           cpp(),
           EditorView.contentAttributes.of({ "aria-label": "C++ code editor" }),
           themeComp.current.of(editorThemeExtension(editorTheme, siteDark())),
+          editorFontSize(zoom),
           EditorView.updateListener.of((u) => {
             if (!u.docChanged) return;
             const text = u.state.doc.toString();
@@ -189,6 +191,10 @@ export default function CppTool() {
       effects: themeComp.current.reconfigure(editorThemeExtension(editorTheme, isDark)),
     });
   }, [editorTheme, isDark]);
+
+  useEffect(() => {
+    setEditorFontSize(editor.current, zoom);
+  }, [zoom]);
 
   // Receive student project handoff from /admin.
   useEffect(() => {
@@ -467,7 +473,7 @@ export default function CppTool() {
             ))}
             <button className="tab-add" onClick={addFile} title="Add a .h or .cpp file" aria-label="New file">+</button>
           </div>
-          <div ref={host} className="py-editor" style={{ fontSize: zoom }} />
+          <div ref={host} className="py-editor" />
         </div>
 
         <div

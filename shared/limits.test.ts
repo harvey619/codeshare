@@ -22,6 +22,13 @@ describe("normalizeRoomName", () => {
     expect(normalizeRoomName("viewer")).toBe("viewer");
   });
 
+  it("reserves only the exact name about", () => {
+    expect(normalizeRoomName("about")).toBeNull();
+    expect(normalizeRoomName("About")).toBeNull();
+    expect(normalizeRoomName("about-me")).toBe("about-me");
+    expect(normalizeRoomName("aboutus")).toBe("aboutus");
+  });
+
   it("returns null when nothing usable is left", () => {
     expect(normalizeRoomName("")).toBeNull();
     expect(normalizeRoomName("!!!")).toBeNull();

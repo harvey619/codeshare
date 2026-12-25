@@ -13,6 +13,7 @@ import { downloadBlob, useStored } from "./util";
 import { openProjectInRoom, takeHandoffWebProject } from "./handoff";
 import { WEB_TEMPLATES } from "./webTemplates";
 import { EDITOR_THEMES, editorThemeExtension, isValidEditorTheme, type EditorThemeId } from "./editorThemes";
+import { editorFontSize, setEditorFontSize } from "../editorFontSize";
 import { saveWorkspaceCloud, type CloudSession, type PyTextFile } from "./pyProject";
 import PySyncDialog from "./PySyncDialog";
 
@@ -196,6 +197,7 @@ export default function WebTool() {
           keymap.of([indentWithTab]),
           langComp.current.of(langFor(tabRef.current)),
           themeComp.current.of(editorThemeExtension(editorThemeRef.current, isDark())),
+          editorFontSize(zoom),
           EditorView.contentAttributes.of({ "aria-label": "Web playground code editor" }),
           EditorView.updateListener.of((u) => {
             if (!u.docChanged) return;
@@ -215,10 +217,11 @@ export default function WebTool() {
       obs.disconnect();
       editor.destroy();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
-    view.current?.requestMeasure();
+    setEditorFontSize(view.current, zoom);
   }, [zoom]);
 
   useEffect(() => {
@@ -498,7 +501,7 @@ ${doc.html}
             ))}
             <span className="web-char-count">{doc[tab].length.toLocaleString()} chars</span>
           </div>
-          <div ref={host} className="web-editor" style={{ fontSize: zoom }} />
+          <div ref={host} className="web-editor" />
         </section>
 
         <div

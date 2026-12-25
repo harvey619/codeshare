@@ -27,7 +27,7 @@ Open `/anything` and you're in a room that anyone else at the same URL can edit 
 ```
 Browser (Vite + React + CodeMirror 6)
   │
-  ├─ GET /, /:room, /view/:tok, /tools, /admin ──► Worker static assets (SPA + public/_headers)
+  ├─ GET /, /:room, /view/:tok, /tools, /about, /admin ─► Worker static assets (SPA + public/_headers)
   │
   ├─ GET /go/:slug ──────────────────────────────► Worker ──► Directory DO (302 redirect + click count)
   │
@@ -47,9 +47,10 @@ Browser (Vite + React + CodeMirror 6)
 ### Routing
 
 - `/` → opens the shared classroom room `/now` (default file `notes.md`)
-- `/:room` → open (or create) that room (`^[a-z0-9-]{1,40}$`, reserved prefixes: `tools`, `view`, `admin`, `go`)
+- `/:room` → open (or create) that room (`^[a-z0-9-]{1,40}$`, reserved prefixes: `tools`, `view`, `admin`, `go`; reserved exact name: `about`)
 - `/view/:token` → AES-GCM encrypted room token; browser never learns the editable room name
-- `/tools`, `/tools/:slug` → 16 lazy-loaded in-browser tools
+- `/tools`, `/tools/:slug` → 21 lazy-loaded in-browser tools
+- `/about` → lazy-loaded page for clients and visitors; opens no room connection. "Try it" opens a new random room, never `/now`
 - `/admin` → teacher dashboard (rooms, pin/lock/end/delete, clear empty, short links)
 - `/go/:slug` → managed short links
 

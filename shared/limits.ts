@@ -30,8 +30,10 @@ export function normalizeRoomName(raw: string): string | null {
 // "/tools/..." and "/view/..." are app pages, never rooms ("/tools/qr" normalises to "tools-qr").
 // "/go/..." are short links.
 const RESERVED = ["tools", "view", "admin", "go"];
+// Pages with nothing under them, so only the exact name is taken: "/about-me" is still a room.
+const RESERVED_EXACT = ["about"];
 export function isReservedRoom(name: string): boolean {
-  return RESERVED.some((r) => name === r || name.startsWith(r + "-"));
+  return RESERVED_EXACT.includes(name) || RESERVED.some((r) => name === r || name.startsWith(r + "-"));
 }
 
 /** Student playground username: 2-24 chars, lowercase letters/digits/dash/underscore. */
