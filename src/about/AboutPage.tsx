@@ -9,7 +9,7 @@ const HIGHLIGHTS = [
   ["Everyone types at once", "Named cursors show who is where, and a room holds up to 10 files as tabs."],
   ["Pass things around", "Share prompts to try in an AI, pictures and files up to 100 MB. Drop one in and the whole room has it, ready to copy or download."],
   ["Code runs right there", "Run Python, JavaScript and C++, or open a live preview of an HTML page with the room’s own CSS and JS."],
-  ["An AI that explains", "Select some code and press Explain. It walks through it in plain English and points out likely mistakes."],
+  ["An AI you can ask", "Press Explain and it walks through the code in plain English and points out likely mistakes. Then ask it your own questions, like why a loop skips the first item."],
   ["Made for teaching", "Ask the class to follow you through the code, let students raise a hand, or share a view-only link."],
   ["Nothing to set up or clean up", "No accounts, and rooms delete themselves 2 weeks after the last edit. Install it as an app if you want it on your desktop."],
 ];
