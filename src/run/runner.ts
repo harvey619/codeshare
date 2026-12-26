@@ -273,18 +273,23 @@ onmessage = (e) => {
     cpp && cpp.terminate();
     cpp = null;
     if (!py) return send({ type: "done", stopped: true });
-    // A program that's only listening for keys can stop politely and keep Python loaded;
-    // one that's busy (a loop) is terminated.
+    // A program that's only listening for keys, or a Pygame loop that sees QUIT, can stop politely
+    // and keep Python loaded; one that's still busy after 250 ms is terminated. Finish as soon as it
+    // has stopped: a timer left running would kill whatever is run next.
     const w = py;
-    let halted = false;
-    const onHalted = (ev) => { if (ev.data && ev.data.type === "halted") halted = true; };
-    w.addEventListener("message", onHalted);
-    w.postMessage({ type: "halt" });
-    setTimeout(() => {
-      w.removeEventListener("message", onHalted);
-      if (!halted) { w.terminate(); if (py === w) py = null; }
+    const finish = () => {
+      clearTimeout(timer);
+      w.removeEventListener("message", onEnd);
       send({ type: "done", stopped: true });
+    };
+    const onEnd = (ev) => { if (ev.data && (ev.data.type === "halted" || ev.data.type === "done")) finish(); };
+    const timer = setTimeout(() => {
+      w.terminate();
+      if (py === w) py = null;
+      finish();
     }, 250);
+    w.addEventListener("message", onEnd);
+    w.postMessage({ type: "halt" });
   }
 };
 send({ type: "ready" });

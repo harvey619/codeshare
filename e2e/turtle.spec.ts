@@ -202,6 +202,39 @@ test("every turtle example runs without errors", async ({ page }) => {
   }
 });
 
+test("running again straight after Stop doesn't kill the new Pygame run", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("/tools/python");
+  await runPython(
+    page,
+    [
+      "import pygame",
+      "pygame.init()",
+      "pygame.display.set_mode((200, 200))",
+      "clock = pygame.time.Clock()",
+      'print("started")',
+      "running = True",
+      "while running:",
+      "    for event in pygame.event.get():",
+      "        if event.type == pygame.QUIT: running = False",
+      "    pygame.display.flip()",
+      "    clock.tick(30)",
+    ].join("\n"),
+  );
+  await expect(page.locator(".py-output .out")).toContainText(["started"], { timeout: 60_000 });
+  // Press Run the moment it comes back, faster than a person or a test runner could.
+  await page.evaluate(async () => {
+    const button = (label: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(label));
+    button("Stop")!.click();
+    while (!button("Run")) await new Promise((r) => setTimeout(r, 1));
+    button("Run")!.click();
+  });
+  await expect(page.locator(".py-output .out")).toContainText(["started"]);
+  await page.waitForTimeout(1000);
+  await expect(page.getByRole("button", { name: /Stop/ })).toBeVisible();
+  await expect(page.locator(".py-output")).not.toContainText("Stopped.");
+});
+
 test("playground: drag the divider, open the cheat sheet", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 800 });
   await page.goto("/tools/python");
